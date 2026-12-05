@@ -27,6 +27,7 @@ import time
 import traceback
 from typing import Any
 from urllib.parse import urlparse
+import uuid
 import webbrowser
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -4997,9 +4998,10 @@ async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
     ext = Path(file.filename or "upload.bin").suffix.lower()
     if ext == ".aac":
         raise HTTPException(status_code=400, detail="Tela 暂不支持裸 .aac 音频文件，请转换为 .wav / .mp3 / .m4a / .flac / .ogg 后上传。")
-    safe_stem = re.sub(r"[^a-zA-Z0-9_\u4e00-\u9fa5-]", "_", Path(file.filename or "media").stem)[:40]
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(file.filename or "media").stem).strip("_")[:40] or "media"
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    out_name = f"{ts}_{safe_stem}{ext}"
+    nonce = uuid.uuid4().hex[:6]
+    out_name = f"{ts}_{nonce}_{safe_stem}{ext}"
     dst = OUTPUT_DIR / "uploads" / out_name
     content = await file.read()
     dst.write_bytes(content)
