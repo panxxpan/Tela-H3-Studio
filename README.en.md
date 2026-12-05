@@ -1,10 +1,22 @@
 # Tela Studio v0.3.3
 
+[![多语言支持 / Language Support: 简体中文 · English](https://img.shields.io/badge/Language-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20English-blue)](#language-support--多语言支持)
+
 [中文](./README.md)
 
 Tela Studio is an unofficial web workbench for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). tela is a native C++/CUDA CLI engine for running MiniMax-H3 models (Ref2VA, FL2VA, and H3-Image) locally. Tela Studio wraps it in a clean local desktop UI with dedicated **Beginner Mode** and **Pro Mode** workspaces.
 
 This repository contains only the interface: the `studio/` folder and `启动Tela创作中台.bat`. The tela engine, CUDA runtime, and model weights are not included. This project is not affiliated with Sfumato AI.
+
+## Language Support / 多语言支持
+
+**Simplified Chinese and English** are available in **Beginner** and **Pro** across **Character Swap, Video Generation, and Image Generation**.
+
+Select **中文** or **English** in the top bar. The interface switches immediately without a restart. Simplified Chinese is the default. Your browser saves the choice and restores it when you reopen the same workbench address in the same browser profile.
+
+Language switching preserves inference behavior, model identifiers, user-entered prompts, and generation parameters. The startup console displays both languages, and system file picker controls follow the operating system language.
+
+See the [localization guide](./docs/I18N.md) for the architecture, translation maintenance after upstream updates, and how to add another language.
 
 ## Requirements
 

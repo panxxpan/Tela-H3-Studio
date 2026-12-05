@@ -1,10 +1,22 @@
 # Tela Studio v0.3.3
 
+[![多语言支持 / Language Support: 简体中文 · English](https://img.shields.io/badge/Language-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20English-blue)](#多语言支持--language-support)
+
 [English](./README.en.md)
 
 Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。tela 是在本机用 MiniMax-H3 系列模型（Ref2VA / FL2VA / H3-Image）生成视频、人物替换与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，并提供**新手模式**与**专业模式**双工作区。
 
 本仓库只有界面代码：`studio/` 文件夹和 `启动Tela创作中台.bat`。tela 主程序、CUDA 运行库和模型都不在里面，按下面的步骤准备。这是非官方项目，和 Sfumato AI 没有关系。
+
+## 多语言支持 / Language Support
+
+Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文，覆盖**视频换人、视频生成和超清生图**。
+
+在顶部点击 **中文** 或 **English** 即可切换，立即生效，无需重启。默认使用简体中文。语言偏好保存在当前浏览器中，下次使用同一浏览器配置访问同一工作台地址时会自动恢复。
+
+语言切换只影响界面显示。推理功能、模型标识、用户输入的提示词和生成参数保持不变。启动控制台显示中英文，系统文件选择器控件跟随操作系统语言。
+
+了解本地化架构、上游更新后的翻译维护流程及如何添加语言，请参阅[本地化文档](./docs/I18N.md)。
 
 ## 需要准备什么
 

@@ -6,10 +6,17 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $RootDir = Split-Path -Parent $PSScriptRoot
 Set-Location -Path $RootDir
-$Host.UI.RawUI.WindowTitle = "Tela Studio · MiniMax-H3 创作中台 v0.3.3"
+# Startup output is bilingual because browser language storage is not available here.
+$StudioZh = Get-Content -LiteralPath (Join-Path $PSScriptRoot "static\locales\zh-CN.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$StudioEn = Get-Content -LiteralPath (Join-Path $PSScriptRoot "static\locales\en.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+function Get-StudioMessage([string]$Key, [object[]]$Values = @()) {
+    return (([string]$StudioZh.$Key -f $Values) + " / " + ([string]$StudioEn.$Key -f $Values))
+}
+
+$Host.UI.RawUI.WindowTitle = (Get-StudioMessage "bootstrap.title")
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  Tela Studio · MiniMax-H3 创作中台 v0.3.3" -ForegroundColor Cyan
+Write-Host ("  " + (Get-StudioMessage "bootstrap.title")) -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 function Test-WorkingPython([string]$ExePath) {
@@ -107,7 +114,7 @@ function Find-SystemPython {
 
 function Install-PortablePython {
     Write-Host ""
-    Write-Host "[自动配置] 未找到现成 Python 3.9+，正在从国内华为云镜像自动拉取 11MB 官方绿色免安装版 Python 3.12..." -ForegroundColor Yellow
+    Write-Host (Get-StudioMessage "bootstrap.python_missing") -ForegroundColor Yellow
     $PyDir = Join-Path $RootDir "python_embeded"
     New-Item -ItemType Directory -Force -Path $PyDir | Out-Null
     $PyZip = Join-Path $env:TEMP "tela_python312_embed.zip"
@@ -119,18 +126,18 @@ function Install-PortablePython {
     $dlOk = $false
     foreach ($u in $urls) {
         try {
-            Write-Host "  -> 下载源: $u"
+            Write-Host (Get-StudioMessage "bootstrap.download_source" @($u))
             Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $PyZip -TimeoutSec 60
             if ((Test-Path $PyZip) -and ((Get-Item $PyZip).Length -gt 5000000)) {
                 $dlOk = $true
                 break
             }
         } catch {
-            Write-Host "  -> 切换备用源..." -ForegroundColor DarkYellow
+            Write-Host (Get-StudioMessage "bootstrap.fallback") -ForegroundColor DarkYellow
         }
     }
     if (-not $dlOk) {
-        Write-Host "[错误] 自动下载绿色版 Python 失败，请检查网络连接！" -ForegroundColor Red
+        Write-Host (Get-StudioMessage "bootstrap.python_failed") -ForegroundColor Red
         exit 1
     }
 
@@ -140,7 +147,7 @@ function Install-PortablePython {
 
     $PyExe = Join-Path $PyDir "python.exe"
     $GetPip = Join-Path $env:TEMP "tela_get_pip.py"
-    Write-Host "[自动配置] 正在初始化 pip 包管理器..." -ForegroundColor Yellow
+    Write-Host (Get-StudioMessage "bootstrap.pip_setup") -ForegroundColor Yellow
     Invoke-WebRequest -UseBasicParsing -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile $GetPip -TimeoutSec 60
     & $PyExe $GetPip -i https://pypi.tuna.tsinghua.edu.cn/simple --no-warn-script-location
     return $PyExe
@@ -151,14 +158,14 @@ if ([string]::IsNullOrWhiteSpace($PyExe)) {
     $PyExe = Install-PortablePython
 }
 
-Write-Host "[1/2] 已就绪 Python 环境: $PyExe" -ForegroundColor Green
+Write-Host (Get-StudioMessage "bootstrap.python_ready" @($PyExe)) -ForegroundColor Green
 
 # 检查 pip 是否存在（兼容极少数未装 pip 的精简 Python）
 & $PyExe -c "import fastapi, uvicorn, multipart, requests" 2>$null
 if ($LASTEXITCODE -ne 0) {
     & $PyExe -m pip --version >$null 2>$null
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[1/2] 检测到当前 Python 缺少 pip，正在自动补齐..." -ForegroundColor Yellow
+        Write-Host (Get-StudioMessage "bootstrap.pip_missing") -ForegroundColor Yellow
         & $PyExe -m ensurepip --upgrade 2>$null
         if ($LASTEXITCODE -ne 0) {
             $GetPip = Join-Path $env:TEMP "tela_get_pip.py"
@@ -167,22 +174,22 @@ if ($LASTEXITCODE -ne 0) {
         }
     }
 
-    Write-Host "[1/2] 首次运行正在通过国内清华镜像安装超轻量界面组件 (仅几秒钟)..." -ForegroundColor Cyan
+    Write-Host (Get-StudioMessage "bootstrap.dependencies") -ForegroundColor Cyan
     & $PyExe -m pip install -U fastapi uvicorn python-multipart requests -i https://pypi.tuna.tsinghua.edu.cn/simple --no-warn-script-location
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[提示] 清华源连接异常，尝试官方 PyPI 源..." -ForegroundColor Yellow
+        Write-Host (Get-StudioMessage "bootstrap.pypi") -ForegroundColor Yellow
         & $PyExe -m pip install -U fastapi uvicorn python-multipart requests --no-warn-script-location
         if ($LASTEXITCODE -ne 0) {
-            Write-Host "[错误] 界面依赖安装失败，请检查网络或代理设置后重试。" -ForegroundColor Red
+            Write-Host (Get-StudioMessage "bootstrap.dependencies_failed") -ForegroundColor Red
             exit 1
         }
     }
 }
 
-Write-Host "[2/2] 正在打开 Tela Studio 清爽创作中台窗口，请稍候..." -ForegroundColor Green
+Write-Host (Get-StudioMessage "bootstrap.opening") -ForegroundColor Green
 $env:PYTHONPATH = $RootDir
 & $PyExe -m studio.app
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "[异常退出] 请截图上方报错信息以便排查。" -ForegroundColor Red
+    Write-Host (Get-StudioMessage "bootstrap.failed") -ForegroundColor Red
     exit 1
 }

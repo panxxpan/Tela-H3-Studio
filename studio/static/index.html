@@ -488,6 +488,8 @@
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
+<link rel="stylesheet" href="/static/i18n.css" />
+<script src="/static/i18n.js"></script>
 </head>
 <body>
 
@@ -503,12 +505,17 @@
   </div>
 
   <nav class="task-tabs">
-    <button class="task-tab active" id="tab-swap" onclick="setTask('swap')">视频换人</button>
-    <button class="task-tab" id="tab-video" onclick="setTask('video')">视频生成</button>
-    <button class="task-tab" id="tab-image" onclick="setTask('image')">超清生图</button>
+    <button class="task-tab active" id="tab-swap" data-i18n-key="tab.swap" title="视频换人" onclick="setTask('swap')">视频换人</button>
+    <button class="task-tab" id="tab-video" data-i18n-key="tab.video" title="视频生成" onclick="setTask('video')">视频生成</button>
+    <button class="task-tab" id="tab-image" data-i18n-key="tab.image" title="超清生图" onclick="setTask('image')">超清生图</button>
   </nav>
 
   <div class="top-r">
+    <div class="language-switch" role="group" aria-label="Language / 语言" data-i18n-skip>
+      <button type="button" data-language="zh-CN" lang="zh-CN" aria-pressed="true" onclick="I18n.setLanguage('zh-CN')">中文</button>
+      <span aria-hidden="true">|</span>
+      <button type="button" data-language="en" lang="en" aria-pressed="false" onclick="I18n.setLanguage('en')">English</button>
+    </div>
     <div class="mode-pill">
       <button class="mode-btn active" id="btn-beg" onclick="setMode('beginner', true)">新手模式</button>
       <button class="mode-btn" id="btn-pro" onclick="setMode('pro', true)">专业模式</button>
@@ -559,7 +566,7 @@
         <div class="step-hd"><div class="step-t"><span class="step-n">1</span>上传角色图与原视频</div></div>
         <div class="g2">
           <div class="drop" id="bSwapRoleDrop" onclick="pickFile('swapRole')">
-            <div class="swatch" style="background:#2563EB;">角色</div>
+            <div class="swatch" style="background:#2563EB;" data-i18n-key="badge.character">角色</div>
             <div style="font-size:13px;font-weight:600;">新角色照片</div>
             <div class="sub">正面全身 / 半身清晰照</div>
           </div>
@@ -652,8 +659,8 @@
       <div class="card">
         <div class="step-hd"><div class="step-t"><span class="step-n">1</span>选玩法并放素材</div></div>
         <div class="seg" id="bVidSubSeg" style="margin-bottom:10px;">
-          <button class="seg-item active" data-val="standard" onclick="setVidSubmode('standard')">文生 / 单图</button>
-          <button class="seg-item" data-val="multiref" onclick="setVidSubmode('multiref')">多参合拍</button>
+          <button class="seg-item active" data-val="standard" onclick="setVidSubmode('standard')" title="文生 / 单图参考（可选，不传则纯文生）">文生 / 单图</button>
+          <button class="seg-item" data-val="multiref" onclick="setVidSubmode('multiref')" title="多参模式最多 9 图 + 1 视频 + 1 音频">多参合拍</button>
           <button class="seg-item" data-val="fl2va" onclick="setVidSubmode('fl2va')">首尾帧过渡</button>
         </div>
         <div id="bv-std-box">
@@ -943,7 +950,7 @@
               </div>
               <div>
                 <div class="lbl">VAE 解码 (dec)</div>
-                <select id="pvVaeDec" onchange="schedulePreview()">
+                <select id="pvVaeDec" title="解码精度" onchange="schedulePreview()">
                   <option value="int8">int8 (默认推荐)</option>
                   <option value="int4">int4 (仅30系省显存)</option>
                 </select>
@@ -964,8 +971,8 @@
         </div>
         <div class="stack" style="gap:10px;">
           <div class="seg" id="pVidSubSeg">
-            <button class="seg-item active" data-val="standard" onclick="setVidSubmode('standard')">文生 / 单图</button>
-            <button class="seg-item" data-val="multiref" onclick="setVidSubmode('multiref')">多参 (≤9图+1视+1音)</button>
+            <button class="seg-item active" data-val="standard" onclick="setVidSubmode('standard')" title="文生 / 单图参考（可选，不传则纯文生）">文生 / 单图</button>
+            <button class="seg-item" data-val="multiref" onclick="setVidSubmode('multiref')" title="多参模式最多 9 图 + 1 视频 + 1 音频">多参 (≤9图+1视+1音)</button>
             <button class="seg-item" data-val="fl2va" onclick="setVidSubmode('fl2va')">首尾帧 (FL2VA)</button>
           </div>
           <div id="pv-std-box">
@@ -1027,7 +1034,7 @@
               </select>
             </div>
             <div>
-              <div class="lbl">官方像素档位</div>
+              <div class="lbl" data-i18n-key="proVideo.resolution">官方像素档位</div>
               <select id="pVidMp" onchange="syncVidField('mp', this.value)">
                 <option value="0.4">0.4 MP</option>
                 <option value="0.5">0.5 MP</option>
@@ -1038,7 +1045,7 @@
               </select>
             </div>
             <div>
-              <div class="lbl">时长 (支持小数/长视频)</div>
+              <div class="lbl" data-i18n-key="proVideo.duration" title="时长 (支持小数/长视频)">时长 (支持小数/长视频)</div>
               <select id="pVidDurPreset" onchange="onVidDurPreset('p', this.value)">
                 <option value="2.5">2.5s (56f)</option>
                 <option value="3">3s (73f)</option>
@@ -1101,7 +1108,7 @@
               </div>
               <div>
                 <div class="lbl">色彩格式 (--pix-fmt)</div>
-                <select id="pvPixFmt" onchange="updateCli()">
+                <select id="pvPixFmt" title="色彩格式 (--pix-fmt)" onchange="updateCli()">
                   <option value="yuv420p" selected>yuv420p (通用兼容)</option>
                   <option value="yuv444p">yuv444p (无损色度·后期)</option>
                 </select>
@@ -1275,7 +1282,7 @@
         <div class="stack" style="gap:10px;">
           <div class="g2">
             <div class="drop" id="pSwapRoleDrop" onclick="pickFile('swapRole')">
-              <div class="swatch" style="background:#2563EB;">角色</div>
+              <div class="swatch" style="background:#2563EB;" data-i18n-key="badge.character">角色</div>
               <div style="font-size:12.5px;font-weight:600;">角色参考图 &lt;Picture 1&gt;</div>
             </div>
             <div class="drop" id="pSwapVidDrop" onclick="pickFile('swapVid')">
@@ -1362,7 +1369,7 @@
             <div><div class="lbl">试片起始秒</div><input type="number" class="mono" id="pSwapStart" value="4.0" step="0.5" min="0" oninput="syncSwapField('start', this.value)" /></div>
             <div>
               <div class="lbl">引导视频精细度</div>
-              <select id="psGuideMp" onchange="updateCli()">
+              <select id="psGuideMp" title="自动按角色类型设置精细度：卡通 0.46，其余 0.23" onchange="updateCli()">
                 <option value="auto">自动 (卡通0.46 / 其余0.23)</option>
                 <option value="0.23">0.23 MP (极速默认)</option>
                 <option value="0.46">0.46 MP (保轮廓推荐)</option>
@@ -1371,7 +1378,7 @@
             </div>
             <div>
               <div class="lbl">原片防残留柔化</div>
-              <select id="psBlur" onchange="updateCli()">
+              <select id="psBlur" title="不柔化时只编码一次" onchange="updateCli()">
                 <option value="none">不柔化 (推荐，单次编码)</option>
                 <option value="head_only">仅头部柔化</option>
                 <option value="full_body">全身柔化</option>
@@ -1683,7 +1690,7 @@
         <div style="font-size:16px;font-weight:700;">模型管家与硬件自检</div>
         <div class="sub">Tela 支持 50 层按块流式运行：小显存默认推荐轻量版，满足内存条件也可自由选用 21G 原版 INT8</div>
       </div>
-      <button class="btn btn-sm" onclick="closeModal('modelsModal')">关闭</button>
+      <button class="btn btn-sm" onclick="closeModal('modelsModal')" data-i18n-key="action.close">关闭</button>
     </div>
 
     <div class="modal-b">
@@ -1773,7 +1780,7 @@
         <div style="font-size:15.5px;font-weight:700;">导入 ComfyUI 画质配方并永久保存</div>
         <div class="sub">提取真正影响画质的 7 类参数（Sigmas / Spark / Shift / CFG / 画幅 / 编码器 / LoRA），自动跳过二采</div>
       </div>
-      <button class="btn btn-sm" onclick="closeModal('comfyModal')">关闭</button>
+      <button class="btn btn-sm" onclick="closeModal('comfyModal')" data-i18n-key="action.close">关闭</button>
     </div>
     <div class="modal-b">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -1809,7 +1816,7 @@
         <div style="font-size:15.5px;font-weight:700;" id="pfTitle">运行前最终参数检查</div>
         <div class="sub" id="pfSub">已基于实时显存与引擎 L0–L6 优先级规则完成最终体检</div>
       </div>
-      <button class="btn btn-sm" onclick="closeModal('preflightModal')">关闭</button>
+      <button class="btn btn-sm" onclick="closeModal('preflightModal')" data-i18n-key="action.close">关闭</button>
     </div>
     <div class="modal-b">
       <div class="pf-snap mono" id="pfSnap"></div>
@@ -1833,7 +1840,7 @@
   <div class="modal" style="max-width:560px;">
     <div class="modal-h">
       <div style="font-size:15.5px;font-weight:700;">全局设置</div>
-      <button class="btn btn-sm" onclick="closeModal('settingsModal')">关闭</button>
+      <button class="btn btn-sm" onclick="closeModal('settingsModal')" data-i18n-key="action.close">关闭</button>
     </div>
     <div class="modal-b">
       <div>
@@ -1958,6 +1965,7 @@ let parsedComfyCache = null;
 let filePickTarget = '';
 let sseSource = null;
 let taskPollTimer = null;
+let taskLogText = '';
 
 const state = {
   swap: {
@@ -2009,7 +2017,14 @@ function openModal(id) {
   if (id === 'settingsModal') fillSettingsModal();
   document.getElementById(id).classList.add('open');
 }
-function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  modal.classList.remove('open');
+  if (id === 'modelsModal') {
+    const banner = modal.querySelector('#taskBanner');
+    if (banner) document.querySelector('.topbar').after(banner);
+  }
+}
 
 async function apiJson(url, opts = {}) {
   const resp = await fetch(url, {
@@ -2156,13 +2171,13 @@ function buildGroupedLoraHtml(loras, wantRole, allowAuto, isNativeImage = false)
   }
   if (good.length) {
     html += `<optgroup label="✓ 匹配当前底座">` +
-      good.map(l => `<option value="${esc(l.filename)}">${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
+      good.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
       `</optgroup>`;
   }
   if (bad.length) {
     const grpLbl = isNativeImage ? '⚠ 视频加速 LoRA（原生生图不适用）' : `⚠ 跨线 LoRA（非 ${String(wantRole).toUpperCase()}）`;
     html += `<optgroup label="${esc(grpLbl)}">` +
-      bad.map(l => `<option value="${esc(l.filename)}"${expertOverride ? '' : ' disabled'}>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
+      bad.map(l => `<option value="${esc(l.filename)}"${expertOverride ? '' : ' disabled'} data-i18n-skip>${esc(l.filename)} (${l.size_gb}G)</option>`).join('') +
       `</optgroup>`;
   }
   return html;
@@ -2179,7 +2194,7 @@ function populateModelSelectors() {
 
   const optDit = (list, autoLabel) =>
     `<option value="auto">${esc(autoLabel)}</option>` +
-    list.map(d => `<option value="${esc(d.filename)}">${esc(d.filename)} (${d.precision.toUpperCase()} · ${d.size_gb}G)</option>`).join('');
+    list.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)} (${d.precision.toUpperCase()} · ${d.size_gb}G)</option>`).join('');
 
   const fillKeep = (id, html, fallback) => {
     const el = document.getElementById(id);
@@ -2207,11 +2222,11 @@ function populateModelSelectors() {
   fillKeep('piImgVae', vaeHtml, 'auto');
 
   const dwdHtml = `<option value="">不使用 DWD</option>` +
-    dwds.map(d => `<option value="${esc(d.filename)}">${esc(d.filename)}</option>`).join('');
+    dwds.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)}</option>`).join('');
   fillKeep('pvDwd', dwdHtml, '');
 
   const cleanLoras = loras.filter(l => l.role !== 'codecopsd' && l.role !== 'dwd_adapter');
-  fillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}">${esc(l.filename)}</option>`).join(''), '');
+  fillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}" data-i18n-skip>${esc(l.filename)}</option>`).join(''), '');
 
   refreshCompatibilitySelects();
   updateImgEngineBadge();
@@ -2995,7 +3010,7 @@ function syncBeginnerRecipeSelect() {
   const sel = document.getElementById('bVidRecipe');
   if (!sel) return;
   const html = `<option value="">自动推荐（省心防爆）</option>` +
-    recipes.map(r => `<option value="${esc(r.id)}">${esc(r.name)}${r.builtin ? '' : ' [自定义]'}</option>`).join('');
+    recipes.map(r => `<option value="${esc(r.id)}">${esc(r.builtin ? r.name : I18n.protect(r.name))}${r.builtin ? '' : ' [自定义]'}</option>`).join('');
   sel.innerHTML = html;
   sel.value = activeRecipeId && recipes.some(r => r.id === activeRecipeId) ? activeRecipeId : '';
 }
@@ -3013,7 +3028,7 @@ function updateBeginnerSyncBanner() {
     txt.textContent = '已继承专业模式的自定义采样参数（新手模式自动保护显存与滑窗安全）';
     box.classList.remove('hidden');
   } else if (activeR) {
-    txt.textContent = `当前流派：${activeR.name}（与专业模式同步，已开启防爆保护）`;
+    txt.textContent = `当前流派：${activeR.builtin ? activeR.name : I18n.protect(activeR.name)}（与专业模式同步，已开启防爆保护）`;
     box.classList.remove('hidden');
   } else {
     box.classList.add('hidden');
@@ -3193,11 +3208,11 @@ function clearSwapMask() {
 
 function renderSwapDrops() {
   const rHtml = state.swap.roleUrl
-    ? `<img class="drop-thumb" src="${esc(state.swap.roleUrl)}" /><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(state.swap.roleName)}</div>`
-    : `<div class="swatch" style="background:#2563EB;">角色</div><div style="font-size:13px;font-weight:600;">新角色照片</div><div class="sub">正面全身 / 半身</div>`;
+    ? `<img class="drop-thumb" src="${esc(state.swap.roleUrl)}" /><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.roleName)}</div>`
+    : `<div class="swatch" style="background:#2563EB;" data-i18n-key="badge.character">角色</div><div style="font-size:13px;font-weight:600;">新角色照片</div><div class="sub">正面全身 / 半身</div>`;
   const durStr = state.swap.vidMeta?.duration ? `${state.swap.vidMeta.width}×${state.swap.vidMeta.height} · ${state.swap.vidMeta.duration}s` : 'MP4 / MOV';
   const vHtml = state.swap.vidUrl
-    ? `<video class="drop-thumb" src="${esc(state.swap.vidUrl)}" muted></video><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(state.swap.vidName)}</div><div class="sub mono">${durStr}</div>`
+    ? `<video class="drop-thumb" src="${esc(state.swap.vidUrl)}" muted></video><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.vidName)}</div><div class="sub mono">${durStr}</div>`
     : `<div class="swatch" style="background:#0EA5E9;">视频</div><div style="font-size:13px;font-weight:600;">原动作视频</div><div class="sub">MP4 / MOV</div>`;
   ['bSwapRoleDrop', 'pSwapRoleDrop'].forEach(id => { const el = document.getElementById(id); el.innerHTML = rHtml; el.classList.toggle('filled', !!state.swap.roleUrl); });
   ['bSwapVidDrop', 'pSwapVidDrop'].forEach(id => { const el = document.getElementById(id); el.innerHTML = vHtml; el.classList.toggle('filled', !!state.swap.vidUrl); });
@@ -3209,7 +3224,7 @@ function renderSwapExtraList() {
     <div class="ref-chip">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
         <img src="${esc(x.url)}" /><span class="badge b-blue mono">&lt;Picture ${i+2}&gt;</span>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(x.name)}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(x.name)}</span>
       </div>
       <button class="btn btn-sm" onclick="state.swap.extraRefs.splice(${i},1);renderSwapExtraList();updateCli()">×</button>
     </div>`).join('');
@@ -3217,15 +3232,15 @@ function renderSwapExtraList() {
 
 function renderVidDrops() {
   const sHtml = state.video.singleUrl
-    ? `<img class="drop-thumb" src="${esc(state.video.singleUrl)}" /><div style="display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(state.video.singleName)}</span><button class="btn btn-sm" onclick="event.stopPropagation();state.video.singlePath='';state.video.singleUrl='';renderVidDrops();updateCli()">清除</button></div>`
+    ? `<img class="drop-thumb" src="${esc(state.video.singleUrl)}" /><div style="display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.video.singleName)}</span><button class="btn btn-sm" onclick="event.stopPropagation();state.video.singlePath='';state.video.singleUrl='';renderVidDrops();updateCli()">清除</button></div>`
     : `<div style="font-size:13px;font-weight:600;">拖入一张首帧图（可选）</div><div class="sub">不传图就是纯文字生成有声视频</div>`;
   ['bVidRefDrop', 'pVidRefDrop'].forEach(id => { const el = document.getElementById(id); el.innerHTML = sHtml; el.classList.toggle('filled', !!state.video.singleUrl); });
 
   const fHtml = state.video.firstUrl
-    ? `<img class="drop-thumb" src="${esc(state.video.firstUrl)}" /><div style="font-size:11.5px;font-weight:600;">首帧：${esc(state.video.firstName)}</div>`
+    ? `<img class="drop-thumb" src="${esc(state.video.firstUrl)}" /><div style="font-size:11.5px;font-weight:600;">首帧：<span data-i18n-skip>${esc(state.video.firstName)}</span></div>`
     : `<div style="font-weight:600;">起始首帧图</div><div class="sub">画面起点</div>`;
   const lHtml = state.video.lastUrl
-    ? `<img class="drop-thumb" src="${esc(state.video.lastUrl)}" /><div style="font-size:11.5px;font-weight:600;">尾帧：${esc(state.video.lastName)}</div>`
+    ? `<img class="drop-thumb" src="${esc(state.video.lastUrl)}" /><div style="font-size:11.5px;font-weight:600;">尾帧：<span data-i18n-skip>${esc(state.video.lastName)}</span></div>`
     : `<div style="font-weight:600;">结束尾帧图</div><div class="sub">画面终点</div>`;
   ['bVidFirstDrop', 'pVidFirstDrop'].forEach(id => { const el = document.getElementById(id); el.innerHTML = fHtml; el.classList.toggle('filled', !!state.video.firstUrl); });
   ['bVidLastDrop', 'pVidLastDrop'].forEach(id => { const el = document.getElementById(id); el.innerHTML = lHtml; el.classList.toggle('filled', !!state.video.lastUrl); });
@@ -3241,7 +3256,7 @@ function renderVidMultiList() {
     else tag = `<Picture ${++pIdx}>`;
     const thumb = it.media_type === 'image' ? `<img src="${esc(it.url)}" />` : `<div class="swatch" style="background:${it.media_type==='video'?'#0EA5E9':'#7C3AED'};">${it.media_type==='video'?'视频':'音频'}</div>`;
     return `<div class="ref-chip">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;">${thumb}<span class="badge b-blue mono">${esc(tag)}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.name)}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">${thumb}<span class="badge b-blue mono">${esc(tag)}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(it.name)}</span></div>
       <button class="btn btn-sm" onclick="state.video.multiItems.splice(${idx},1);renderVidMultiList();updateCli()">×</button>
     </div>`;
   }).join('');
@@ -3254,7 +3269,7 @@ function renderImgRefList() {
     <div class="ref-chip">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
         <img src="${esc(x.url)}" /><span class="badge b-blue mono">&lt;Picture ${i+1}&gt;</span>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(x.name)}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(x.name)}</span>
       </div>
       <button class="btn btn-sm" onclick="state.image.refs.splice(${i},1);renderImgRefList();updateCli()">×</button>
     </div>`).join('');
@@ -3264,7 +3279,7 @@ function renderImgRefList() {
 
 /* ================= AI PROMPT ASSISTANTS ================= */
 async function aiAnalyzeSwap(kind, btn) {
-  const origTxt = btn ? btn.textContent : '';
+  const origTxt = btn ? I18n.sourceText(btn) : '';
   if (btn) { btn.disabled = true; btn.textContent = '识别中...'; }
   try {
     const body = kind === 'role' ? { role_image: state.swap.rolePath } : { guide_video: state.swap.vidPath };
@@ -3315,7 +3330,7 @@ async function aiPolishSwap(btn) {
 }
 
 async function aiVideoPrompt(btn) {
-  const orig = btn.textContent;
+  const orig = I18n.sourceText(btn);
   btn.disabled = true; btn.textContent = '生成中...';
   try {
     let imgs = [], otherRefs = [], frameRole = '';
@@ -3373,7 +3388,7 @@ async function aiVideoPrompt(btn) {
 }
 
 async function aiImagePrompt(btn) {
-  const orig = btn.textContent;
+  const orig = I18n.sourceText(btn);
   btn.disabled = true; btn.textContent = '生成中...';
   try {
     let res;
@@ -3411,7 +3426,7 @@ function showRecipeHover(id) {
   if (!id) {
     const active = recipes.find(x => x.id === activeRecipeId);
     if (active) {
-      tip.innerHTML = `<strong>当前流派 · ${esc(active.name)}：</strong>${esc(active.desc || '')}`;
+      tip.innerHTML = `<strong>当前流派 · ${esc(active.builtin ? active.name : I18n.protect(active.name))}：</strong>${esc(active.desc || '')}`;
     } else if (state.video.proCustomized) {
       tip.innerHTML = `<strong>手动调参模式：</strong>当前未使用预设流派，防呆引擎正在实时拦截采样器 / LoRA / CFG / 分窗等参数冲突。`;
     } else {
@@ -3425,7 +3440,7 @@ function showRecipeHover(id) {
   }
   const r = recipes.find(x => x.id === id);
   if (r) {
-    tip.innerHTML = `<strong>${esc(r.name)}：</strong>${esc(r.desc || '')}`;
+    tip.innerHTML = `<strong>${esc(r.builtin ? r.name : I18n.protect(r.name))}：</strong>${esc(r.desc || '')}`;
   }
 }
 
@@ -3459,7 +3474,7 @@ function renderRecipePills() {
   if (custWrap && custSel) {
     custWrap.classList.toggle('hidden', customs.length === 0);
     custSel.innerHTML = `<option value="">选择已保存的自定义 / ComfyUI 配方 (${customs.length})...</option>` +
-      customs.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
+      customs.map(r => `<option value="${esc(r.id)}" data-i18n-skip>${esc(r.name)}</option>`).join('');
     if (customs.some(r => r.id === activeRecipeId)) custSel.value = activeRecipeId;
   }
   showRecipeHover('');
@@ -3566,11 +3581,11 @@ function applyRecipe(id, opts = {}) {
   updateBeginnerSyncBanner();
   drawSig();
   schedulePreview(true);
-  toast('已应用流派：' + r.name);
+  toast('已应用流派：' + (r.builtin ? r.name : I18n.protect(r.name)));
 }
 
 async function saveCurrentAsRecipe() {
-  const name = prompt('给当前专业采样配方起个名字：', '我的自定义配方 ' + (recipes.filter(x => !x.builtin).length + 1));
+  const name = prompt(I18n.text('给当前专业采样配方起个名字：'), I18n.text('我的自定义配方') + ' ' + (recipes.filter(x => !x.builtin).length + 1));
   if (!name || !name.trim()) return;
   const params = {
     prefer_role: inferVideoTargetRoleJs(),
@@ -3597,7 +3612,7 @@ async function saveCurrentAsRecipe() {
     state.video.proCustomized = false;
     renderRecipePills();
     updateBeginnerSyncBanner();
-    toast('已永久保存到 studio_recipes.json：' + res.recipe.name);
+    toast('已永久保存到 studio_recipes.json：' + I18n.protect(res.recipe.name));
   } catch (err) { toast(err.message); }
 }
 
@@ -4050,11 +4065,12 @@ function showRunningTask(t) {
   document.getElementById('btnCancelTask').classList.remove('hidden');
   document.getElementById('btnDismissTask').classList.add('hidden');
   document.getElementById('taskTitle').textContent = t.title || '任务执行中';
-  document.getElementById('taskProg').textContent = t.progress_text || '正在启动...';
+  document.getElementById('taskProg').textContent = I18n.taskText(t.progress_text) || '正在启动...';
   ['bCta', 'pCta'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = true; });
 }
 
 function startTaskWatch() {
+  taskLogText = '';
   document.getElementById('termBox').textContent = '';
   document.getElementById('hudPre').textContent = '';
   document.getElementById('hudPre').classList.add('hidden');
@@ -4073,7 +4089,8 @@ function startTaskWatch() {
       }
       if (msg.line) {
         const tb = document.getElementById('termBox');
-        tb.textContent += msg.line + '\n';
+        taskLogText += (/\[(?:PROMPT UTF-8|CMD|ENV)\]/.test(msg.line) ? I18n.protect(msg.line) : msg.line) + '\n';
+        tb.textContent = taskLogText;
         tb.scrollTop = tb.scrollHeight;
       }
     } catch {}
@@ -4084,7 +4101,7 @@ function startTaskWatch() {
     try {
       const st = await apiJson('/api/task');
       document.getElementById('taskTitle').textContent = st.title || '任务执行中';
-      document.getElementById('taskProg').textContent = st.progress_text || '';
+      document.getElementById('taskProg').textContent = I18n.taskText(st.progress_text) || '';
       if (!st.running) {
         clearInterval(taskPollTimer);
         if (sseSource) { sseSource.close(); sseSource = null; }
@@ -4188,12 +4205,12 @@ function renderGallery() {
         <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
         <button class="gal-x" title="删除作品" onclick="event.stopPropagation();deleteGallery('${esc(g.kind)}','${esc(g.name)}')">×</button>
       </div>
-      <div class="gal-n mono" title="${esc(g.name)}">${esc(g.name)}</div>
+      <div data-i18n-skip class="gal-n mono" title="${esc(g.name)}">${esc(g.name)}</div>
     </div>`).join('');
 }
 
 async function deleteGallery(kind, name) {
-  if (!confirm(`确定删除作品 ${name}？`)) return;
+  if (!confirm(I18n.text('确定删除作品 ' + I18n.protect(name) + '？'))) return;
   try {
     await apiJson('/api/gallery/delete', { method: 'POST', body: JSON.stringify({ kind, name }) });
     if (activeStageItem?.name === name) activeStageItem = null;
@@ -4440,7 +4457,7 @@ function renderModelManager() {
   incBox.classList.toggle('hidden', inc.length === 0);
   if (inc.length) {
     incBox.innerHTML = `<b>发现 ${inc.length} 个不兼容或残缺文件（已自动隔离，不会导致渲染闪退）：</b>` +
-      inc.map(x => `<div style="margin-top:4px;">• <span class="mono">${esc(x.filename)}</span> — ${esc(x.reason)}</div>`).join('');
+      inc.map(x => `<div style="margin-top:4px;">• <span class="mono" data-i18n-skip>${esc(x.filename)}</span> — ${esc(x.reason)}</div>`).join('');
   }
 
   // Full catalog list with individual download button
@@ -4457,7 +4474,7 @@ function renderModelManager() {
   const int8s = (m.available_dit || []).filter(d => d.precision === 'int8' || d.precision === 'bf16');
   const qSel = document.getElementById('quantSrcSel');
   qSel.innerHTML = int8s.length
-    ? int8s.map(d => `<option value="${esc(d.filename)}">${esc(d.filename)} (${d.size_gb}G)</option>`).join('')
+    ? int8s.map(d => `<option value="${esc(d.filename)}" data-i18n-skip>${esc(d.filename)} (${d.size_gb}G)</option>`).join('')
     : `<option value="">未检测到本地 INT8/BF16 源模型</option>`;
   document.getElementById('quantFmtSel').value = doc.is_blackwell ? 'nvfp4' : 'int4';
 }
@@ -4471,7 +4488,7 @@ function toggleAllPkgs() { mgrPkgs = new Set(['swap', 'image', 'video']); render
 
 async function browseFolder(targetInputId) {
   try {
-    const res = await apiJson('/api/pick-folder', { method: 'POST' });
+    const res = await apiJson('/api/pick-folder', { method: 'POST', headers: { 'Accept-Language': I18n.language } });
     if (res.path) document.getElementById(targetInputId).value = res.path;
   } catch {}
 }
@@ -4511,7 +4528,10 @@ async function downloadSelectedBundle() {
 async function downloadSingleModel(id) {
   try {
     await apiJson('/api/download-models', { method: 'POST', body: JSON.stringify({ model_ids: [id] }) });
-    closeModal('modelsModal');
+    const modal = document.getElementById('modelsModal');
+    if (modal.classList.contains('open')) {
+      modal.querySelector('.modal-f').before(document.getElementById('taskBanner'));
+    }
     startTaskWatch();
   } catch (err) { toast(err.message); }
 }
@@ -4655,6 +4675,7 @@ async function saveSettings() {
 
 /* ================= INIT ================= */
 window.addEventListener('DOMContentLoaded', async () => {
+  await I18n.ready;
   syncVidField('aspect', '16:9');
   syncImgField('aspect', '9:16');
   syncSwapField('aspect', 'auto');

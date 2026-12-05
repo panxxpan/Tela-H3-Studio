@@ -29,11 +29,13 @@ from typing import Any
 from urllib.parse import urlparse
 import webbrowser
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 import requests
+
+from studio.i18n import message, request_language
 
 from studio.model_registry import (
     MODEL_CATALOG,
@@ -4186,13 +4188,14 @@ def api_parse_comfy_recipe(req: ComfyParseReq) -> dict[str, Any]:
 
 
 @app.post("/api/pick-folder")
-def api_pick_folder() -> dict[str, str]:
+def api_pick_folder(request: Request) -> dict[str, str]:
     if os.name != "nt":
         return {"path": ""}
+    title = message("请选择文件夹", request_language(request.headers.get("accept-language", "")))
     ps_script = (
         "Add-Type -AssemblyName System.Windows.Forms; "
         "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-        "$f.Description = '请选择文件夹'; "
+        f"$f.Description = '{title}'; "
         "$f.ShowNewFolderButton = $true; "
         "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($f.SelectedPath) }"
     )
@@ -6012,8 +6015,8 @@ def main() -> None:
     port = _find_free_port(17860)
     url = f"http://127.0.0.1:{port}"
     print(f"\n========================================================")
-    print(f"  Tela Studio v{STUDIO_VERSION} 已启动：{url}")
-    print(f"  (请保持此后台窗口开启，关闭浏览器即可退出)")
+    print(f"  Tela Studio v{STUDIO_VERSION} {message('console.started')} / {message('console.started', 'en')}: {url}")
+    print(f"  ({message('console.keep_open')} / {message('console.keep_open', 'en')})")
     print(f"========================================================\n")
     if os.environ.get("TELA_NO_BROWSER") != "1":
         threading.Thread(target=_open_app_window, args=(url,), daemon=True).start()
