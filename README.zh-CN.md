@@ -61,6 +61,34 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
    - **已有 ComfyUI**：填入 ComfyUI 目录并点「关联 / 扫描目录」，零空间复用已有 H3 模型。
    - **全新部署**：选择存放目录，按显卡与玩法勾选组合（50 系首选 NVFP4，30/40 系首选 INT4；依托 50 层按块流式机制，小显存同样可选 21GB 魔搭直连原版 INT8），点击「一键下载所选组合」即可自动补齐 CUDA 12 运行库、FFmpeg 与模型。
 
+## Linux 快速开始（v0.3.8 起）
+
+界面层本身跨平台；推理需要一个官方 **Linux 版 tela 引擎**（目录内含 `bin/tela`、`lib/`、`assets/`、`presets/`）。
+
+1. 解压本仓库到任意目录（无需和 tela 放在同一层）。
+2. 运行一键脚本，它会自动寻找 Python 3.9+、安装依赖、发现 tela 并注入 `LD_LIBRARY_PATH`：
+
+   ```bash
+   chmod +x 启动Tela创作中台.sh studio/bootstrap.sh
+   ./启动Tela创作中台.sh
+   ```
+
+3. 若 tela 不在相邻目录，可显式指定（也可只设 `TELA_EXE`）：
+
+   ```bash
+   export TELA_ROOT=/home/hello/tela-linux-x86_64
+   ./启动Tela创作中台.sh
+   ```
+
+4. 浏览器打开脚本输出的 `http://127.0.0.1:17860`（端口被占用会自动顺延）；工作期间保持命令行窗口开启。
+
+平台差异说明：
+
+- **模型目录**：默认取项目下的 `models/`；「浏览」按钮优先调用 `zenity` / `kdialog` / `yad`，未安装桌面对话框时直接在输入框填写绝对路径即可。
+- **CUDA 与 FFmpeg**：Linux 版 tela 自带 `lib/*.so.12`，不需要 Windows DLL；「一键补齐」在 Linux 上改用 pip 官方 wheel 与静态 FFmpeg，也可自行 `sudo apt install ffmpeg`。
+- **自动更新**：Release 同时提供多个压缩包时，Linux 会优先选择文件名含 `linux` 的版本。
+- **GPU/驱动**：Linux 下同样读取 `nvidia-smi` 与 `tela doctor --json`，多显卡 `--device` 选择与显存安全线与 Windows 一致。
+
 ## 主要功能
 
 - **双工作区互通与 L0–L6 防冲突门禁**：右上角一键切换**新手模式**（三步直出，与专业模式流派实时同步）与**专业模式**（01 流派与底座 → 02 素材剧本 → 03 画布与滑窗 → 04 采样防冲突），内置等宽 6 格推理流派快捷切换（LightX2V 8步 / Pika 6步 / CZX 15步 / 原生 25步 TeaCache / pi-H3 4步 DWD / 自动重置），含 L0–L6 实时防呆拦截与运行前最终参数体检弹窗。

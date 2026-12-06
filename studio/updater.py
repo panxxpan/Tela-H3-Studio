@@ -47,6 +47,7 @@ ALLOWED_TOP_FILES: frozenset[str] = frozenset({
     "requirements.txt",
     "run_tela.py",
     "启动Tela创作中台.bat",
+    "启动Tela创作中台.sh",
 })
 
 ALLOWED_DIR_PREFIXES: tuple[str, ...] = (
@@ -337,19 +338,20 @@ def evaluate_tela_compatibility(
     local_parsed = parse_semver(local_v)
     min_parsed = parse_semver(min_v) or (0, 4, 21)
     best_parsed = parse_semver(best_v) or min_parsed
+    engine = "bin/tela.exe" if os.name == "nt" else "bin/tela"
 
     if not tela_exists:
         status = "missing"
-        summary = f"未检测到 bin/tela.exe，建议安装最佳兼容版 Tela v{best_v} （最低完整功能要求 v{min_v}）。"
+        summary = f"未检测到 {engine}，建议安装最佳兼容版 Tela v{best_v} （最低完整功能要求 v{min_v}）。"
     elif local_parsed is None:
         status = "unknown"
-        summary = f"已检测到 bin/tela.exe，但未能识别版本号；最佳兼容版本为 Tela v{best_v} （最低完整功能要求 v{min_v}）。"
+        summary = f"已检测到 {engine}，但未能识别版本号；最佳兼容版本为 Tela v{best_v} （最低完整功能要求 v{min_v}）。"
     elif local_parsed < min_parsed:
         status = "upgrade_required"
-        summary = f"当前本机 Tela v{local_v} 低于完整功能要求 v{min_v}，建议升级 bin/tela.exe 至最佳兼容版 v{best_v}。"
+        summary = f"当前本机 Tela v{local_v} 低于完整功能要求 v{min_v}，建议升级 {engine} 至最佳兼容版 v{best_v}。"
     elif local_parsed < best_parsed:
         status = "compatible_upgradable"
-        summary = f"当前本机 Tela v{local_v} 已完整兼容全部功能；推荐最佳兼容版 v{best_v} （含 Windows 冷启动提速与最新修复）。"
+        summary = f"当前本机 Tela v{local_v} 已完整兼容全部功能；推荐最佳兼容版 v{best_v} （含最新修复与性能改进）。"
     else:
         status = "optimal"
         summary = f"当前本机 Tela v{local_v} 已达到最佳兼容版本要求 （推荐 v{best_v}）。"
@@ -414,6 +416,30 @@ def _http_get_text(url: str, timeout: float = 8.0) -> str:
     resp = requests.get(url, headers=headers, timeout=timeout)
     resp.raise_for_status()
     return resp.text
+
+
+def _pick_platform_release_zip(assets: list[Any]) -> dict[str, Any] | None:
+    """Choose the Linux or Windows studio archive when a release ships both."""
+    want_linux = os.name != "nt"
+    best: dict[str, Any] | None = None
+    best_score = -1
+    for asset in assets or []:
+        if not isinstance(asset, dict):
+            continue
+        low = str(asset.get("name") or "").lower()
+        if not (low.startswith("tela-h3-studio-") and low.endswith(".zip")):
+            continue
+        is_linux = "linux" in low
+        is_windows = "windows" in low or "win-x" in low or "_win" in low
+        if is_linux == is_windows:
+            score = 1  # platform-neutral legacy archive
+        elif (want_linux and is_linux) or (not want_linux and is_windows):
+            score = 3
+        else:
+            score = 0
+        if score > best_score:
+            best, best_score = asset, score
+    return best
 
 
 def check_remote_release(
@@ -493,17 +519,14 @@ def check_remote_release(
         release_notes = str(release_data.get("body") or "").strip()
         assets = release_data.get("assets") or []
 
-        zip_asset = None
+        zip_asset = _pick_platform_release_zip(assets)
         manifest_asset = None
         sums_asset = None
         for a in assets:
             if not isinstance(a, dict):
                 continue
-            name = str(a.get("name") or "")
-            low = name.lower()
-            if low.startswith("tela-h3-studio-") and low.endswith(".zip"):
-                zip_asset = a
-            elif low == "update-manifest.json":
+            low = str(a.get("name") or "").lower()
+            if low == "update-manifest.json":
                 manifest_asset = a
             elif low in ("sha256sums.txt", "sha256sums"):
                 sums_asset = a

@@ -6,6 +6,10 @@ All notable changes to **Tela Studio** are documented in this file.
 
 ---
 
+## Unreleased
+
+- **Linux support**: Added `启动Tela创作中台.sh` and `studio/bootstrap.sh` to locate Python 3.9+, install dependencies in an isolated folder, discover the Linux tela engine (`TELA_ROOT` / `TELA_EXE` overrides supported) and inject `LD_LIBRARY_PATH`. Engine discovery, CUDA/driver checks, memory info, native folder picker, output-folder opening, FFmpeg repair and platform-aware release selection now work on Linux, with Windows behaviour preserved.
+
 ## v0.3.9 (2026-12-06)
 
 - **Two-List Task Center (`Batch Queue` + `History`), Multi-Draw Seed Modes & Custom Output Subfolders**: Added modular `studio/task_queue.py` and a slide-over **Task Center** drawer (`Queue` pill in the top bar) separating active/queued renders (**Batch Queue**: serial single-GPU worker, move up/down, pause/resume subsequent items, stop active, clear pending, `+ Queue` button, `×1..×10` batch draw with **Random / Incremental / Locked Same Seed** strategies, and optional sanitized `out_name` subfolder naming with `_1/_2` auto-increment) from persisted **History** (`studio_task_history.json`, up to 500 atomic records, filter/search, 1-click rerun, unified parameter refill into workspace, batch delete/clear). System maintenance tasks (`download`, `env_fix`, `quantize`, `update`) stay strictly mutually exclusive from renders, and `studio_task_history.json` is protected in `.gitignore`, `studio/updater.py`, and `tools/build_release.py`.

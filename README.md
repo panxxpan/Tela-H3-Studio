@@ -61,6 +61,29 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
    - **Existing ComfyUI users**: Point to your ComfyUI models folder and click **Link / Scan** to reuse MiniMax-H3 weights with zero extra disk usage.
    - **Fresh setup**: Pick a model directory, select the features you want, and click **Download Bundle** to automatically set up CUDA 12 runtime libraries, FFmpeg, and model weights.
 
+## Linux Quick Start (since v0.3.8)
+
+The workbench itself is cross-platform; rendering needs an official **Linux tela engine** (with `bin/tela`, `lib/`, `assets/`, `presets/`).
+
+1. Extract this repository anywhere (it does not have to live next to tela).
+2. Run the one-click launcher. It finds Python 3.9+, installs dependencies into an isolated `.deps/` folder, discovers tela, and injects `LD_LIBRARY_PATH`:
+
+   ```bash
+   chmod +x 启动Tela创作中台.sh studio/bootstrap.sh
+   ./启动Tela创作中台.sh
+   ```
+
+3. If tela is not in a neighbouring directory, point to it explicitly (`TELA_EXE` works too):
+
+   ```bash
+   export TELA_ROOT=/home/hello/tela-linux-x86_64
+   ./启动Tela创作中台.sh
+   ```
+
+4. Open the printed `http://127.0.0.1:17860` in your browser (the port increments automatically if busy) and keep the terminal open while rendering.
+
+Platform notes: the model directory defaults to `models/` under the project; **Browse** uses `zenity`/`kdialog`/`yad` when available (otherwise type an absolute path). CUDA 12 `.so` files ship with the Linux tela package, and the environment fixer uses pip wheels / static FFmpeg on Linux. When a release contains both archives, the updater prefers the `linux` one. GPU detection (`nvidia-smi` + `tela doctor --json`), `--device` selection and VRAM policies behave the same as on Windows.
+
 ## Key Features
 
 - **Dual Workspaces & L0–L6 Pipeline Guard**: Seamless sync between **Beginner Mode** and **Pro Mode** (`01 Pipeline & Models → 02 Media & Audio → 03 Canvas & Windowing → 04 Sampling & Checks`), uniform 6-card pipeline presets (LightX2V 8-step, Pika Flex 6-step, CZX 15-step, Native 25-step + TeaCache, pi-H3 4-step DWD, Auto Reset), live conflict diagnostics with one-click fixes, and a mandatory Pre-Flight Check before every render.

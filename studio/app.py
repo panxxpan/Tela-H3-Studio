@@ -22,6 +22,7 @@ import site
 import socket
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import traceback
@@ -94,7 +95,6 @@ _EXIT_CODE_OVERRIDE: int = 0
 STUDIO_DIR = Path(__file__).resolve().parent
 ROOT_DIR = STUDIO_DIR.parent
 BIN_DIR = ROOT_DIR / "bin"
-TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
 OUTPUT_DIR = ROOT_DIR / "outputs"
 UPLOAD_DIR = OUTPUT_DIR / "uploads"
 CONFIG_FILE = ROOT_DIR / "studio_config.json"
@@ -105,6 +105,113 @@ TASK_HISTORY_FILE = ROOT_DIR / "studio_task_history.json"
 BIN_DIR.mkdir(parents=True, exist_ok=True)
 for sub in ("images", "videos", "swaps", "uploads", "cache"):
     (OUTPUT_DIR / sub).mkdir(parents=True, exist_ok=True)
+
+
+# ------------------------------------------------------------------------------
+# Cross-platform Tela engine discovery.
+# Windows keeps using `bin/tela.exe`; Linux may use a separately extracted
+# official package (e.g. ~/tela-linux-x86_64). TELA_EXE / TELA_ROOT env vars
+# always win, followed by the project bin dir, ancestor dirs and /opt.
+# ------------------------------------------------------------------------------
+def tela_exe_name() -> str:
+    return "tela.exe" if os.name == "nt" else "tela"
+
+
+def _tela_search_roots() -> list[Path]:
+    roots: list[Path] = []
+    env_root = (os.environ.get("TELA_ROOT") or "").strip()
+    if env_root:
+        roots.append(Path(env_root).expanduser())
+    roots.append(ROOT_DIR)
+    for parent in list(ROOT_DIR.parents)[:3]:
+        roots.append(parent)
+    roots.extend([Path.home(), Path("/opt")])
+    seen: set[str] = set()
+    out: list[Path] = []
+    for root in roots:
+        try:
+            key = str(root.resolve())
+        except OSError:
+            key = str(root)
+        if key not in seen:
+            seen.add(key)
+            out.append(root)
+    return out
+
+
+def resolve_tela_executable() -> Path:
+    """Locate the native tela binary without assuming a Windows install layout."""
+    name = tela_exe_name()
+    candidates: list[Path] = []
+    env_exe = (os.environ.get("TELA_EXE") or "").strip()
+    if env_exe:
+        candidates.append(Path(env_exe).expanduser())
+    candidates.append(BIN_DIR / name)
+    for root in _tela_search_roots():
+        candidates.extend([
+            root / "bin" / name,
+            root / name,
+            root / "tela-linux-x86_64" / "bin" / name,
+            root / "tela-windows-x86_64" / "bin" / name,
+            root / "tela" / "bin" / name,
+        ])
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if cand.is_file():
+                return cand.resolve()
+        except OSError:
+            continue
+    return BIN_DIR / name
+
+
+TELA_EXE = resolve_tela_executable()
+
+
+def tela_root_dir() -> Path:
+    env_root = (os.environ.get("TELA_ROOT") or "").strip()
+    if env_root:
+        return Path(env_root).expanduser().resolve()
+    if TELA_EXE.is_file():
+        return TELA_EXE.parent.parent
+    return ROOT_DIR
+
+
+def tela_working_dir() -> Path:
+    """Run tela from its own bin dir so bundled assets/presets resolve on Linux."""
+    return TELA_EXE.parent if TELA_EXE.is_file() else BIN_DIR
+
+
+def _prepend_env_path(key: str, dirs: list[Path]) -> None:
+    current = [p for p in os.environ.get(key, "").split(os.pathsep) if p]
+    normalized = {p.rstrip("\\/") for p in current}
+    to_add = [str(d) for d in dirs if str(d).rstrip("\\/") not in normalized]
+    if to_add:
+        os.environ[key] = os.pathsep.join(to_add + current)
+
+
+def ensure_tela_library_path() -> list[Path]:
+    """Make bundled CUDA/H3 shared libraries visible to tela and its children."""
+    if os.name == "nt":
+        return []
+    lib_dir = tela_root_dir() / "lib"
+    dirs = [lib_dir] if lib_dir.is_dir() else []
+    if dirs:
+        _prepend_env_path("LD_LIBRARY_PATH", dirs)
+    return dirs
+
+
+ensure_tela_library_path()
+
+
+def no_window_flags() -> int:
+    """Windows: hide child consoles; Linux/macOS: no creation flags."""
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\].*?(?:\x07|\x1b\\)")
 HUD_UP_RE = re.compile(r"\x1b\[(\d+)A")
@@ -506,9 +613,9 @@ def set_persistent_env_models(models_dir: str) -> None:
 
 def find_tool(name: str) -> str:
     exe_name = f"{name}.exe" if os.name == "nt" else name
-    local_bin = BIN_DIR / exe_name
-    if local_bin.is_file():
-        return str(local_bin)
+    for local_bin in (BIN_DIR / exe_name, tela_root_dir() / "bin" / exe_name):
+        if local_bin.is_file():
+            return str(local_bin)
     found = shutil.which(name)
     if found:
         return found
@@ -517,12 +624,11 @@ def find_tool(name: str) -> str:
 
 
 REQUIRED_CUDA_DLLS = ("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")
+REQUIRED_CUDA_SOS = ("libcudart.so.12", "libcublasLt.so.12")
 
 
 def discover_nvidia_cuda_bin_dirs() -> list[Path]:
     """Discovers unmodified official NVIDIA CUDA 12 runtime directories (pip packages & CUDA Toolkit)."""
-    if os.name != "nt":
-        return []
     found: list[Path] = []
     seen: set[str] = set()
 
@@ -558,47 +664,69 @@ def discover_nvidia_cuda_bin_dirs() -> list[Path]:
         ])
 
     for root in site_roots:
+        subdir = "bin" if os.name == "nt" else "lib"
         for rel in (
-            Path("nvidia") / "cuda_runtime" / "bin",
-            Path("nvidia") / "cublas" / "bin",
+            Path("nvidia") / "cuda_runtime" / subdir,
+            Path("nvidia") / "cublas" / subdir,
             Path("torch") / "lib",
         ):
             _add(root / rel)
 
-    cuda_root = Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA")
-    if cuda_root.is_dir():
-        for ver_dir in sorted(cuda_root.glob("v12.*"), reverse=True):
-            _add(ver_dir / "bin")
+    if os.name == "nt":
+        cuda_root = Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA")
+        if cuda_root.is_dir():
+            for ver_dir in sorted(cuda_root.glob("v12.*"), reverse=True):
+                _add(ver_dir / "bin")
+    else:
+        for cuda_root in (Path("/usr/local"), Path("/usr")):
+            cuda_base = cuda_root / "cuda"
+            if cuda_base.is_dir():
+                _add(cuda_base / "lib64")
+                for ver_dir in sorted(cuda_base.parent.glob("cuda-12.*"), reverse=True):
+                    _add(ver_dir / "lib64")
+        ensure_tela_library_path()
 
     return found
 
 
 def inject_nvidia_cuda_paths() -> list[Path]:
-    """Prepends discovered official CUDA 12 runtime bin dirs to process PATH (zero DLL copying)."""
+    """Prepends discovered official CUDA 12 runtime dirs to PATH (Windows) / LD_LIBRARY_PATH (Linux)."""
     dirs = discover_nvidia_cuda_bin_dirs()
     if not dirs:
         return []
-    cur_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    cur_norm = {p.rstrip("\\/").lower() for p in cur_parts}
-    to_prepend = [str(d) for d in dirs if str(d).rstrip("\\/").lower() not in cur_norm]
-    if to_prepend:
-        os.environ["PATH"] = os.pathsep.join(to_prepend + cur_parts)
+    if os.name == "nt":
+        _prepend_env_path("PATH", dirs)
+    else:
+        ensure_tela_library_path()
+        _prepend_env_path("LD_LIBRARY_PATH", dirs)
     return dirs
 
 
 def check_cuda_runtime_details() -> dict[str, Any]:
-    if os.name != "nt":
-        return {"ok": True, "missing_dlls": []}
     inject_nvidia_cuda_paths()
-    path_dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    missing: list[str] = []
-    for dll_name in REQUIRED_CUDA_DLLS:
-        if (BIN_DIR / dll_name).is_file():
+    if os.name == "nt":
+        path_dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+        missing: list[str] = []
+        for dll_name in REQUIRED_CUDA_DLLS:
+            if (BIN_DIR / dll_name).is_file():
+                continue
+            if any((d / dll_name).is_file() for d in path_dirs):
+                continue
+            missing.append(dll_name)
+        return {"ok": len(missing) == 0, "missing_dlls": missing}
+
+    # Linux: the official tela package ships its own CUDA 12 shared objects.
+    # pip-installed nvidia-* wheels and system CUDA are valid fallbacks too.
+    lib_dirs = [tela_root_dir() / "lib"]
+    lib_dirs += [Path(p) for p in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep) if p]
+    missing_so: list[str] = []
+    for so_name in REQUIRED_CUDA_SOS:
+        if any((d / so_name).is_file() for d in lib_dirs):
             continue
-        if any((d / dll_name).is_file() for d in path_dirs):
+        if shutil.which(so_name):
             continue
-        missing.append(dll_name)
-    return {"ok": len(missing) == 0, "missing_dlls": missing}
+        missing_so.append(so_name)
+    return {"ok": len(missing_so) == 0, "missing_dlls": missing_so}
 
 
 def check_cublas_installed() -> bool:
@@ -653,14 +781,14 @@ def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict
     try:
         proc = subprocess.run(
             cmd,
-            cwd=str(BIN_DIR),
+            cwd=str(tela_working_dir()),
             env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=12,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=no_window_flags(),
         )
         raw_out = (proc.stdout or "").strip()
         full_raw = raw_out or (proc.stderr or "").strip()
@@ -687,7 +815,7 @@ def _query_nvidia_smi_gpus() -> list[dict[str, Any]]:
             encoding="utf-8",
             errors="replace",
             timeout=6,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=no_window_flags(),
         )
         gpus: list[dict[str, Any]] = []
         for raw_line in (proc.stdout or "").strip().splitlines():
@@ -836,14 +964,12 @@ def inspect_nvidia_driver(device: int | None = None) -> dict[str, Any]:
         "driver_warn": "",
         "message": "待检测",
     }
-    if os.name != "nt":
-        return res
-    if not _find_nvidia_smi():
+    gpus = enumerate_nvidia_gpus()
+    if not gpus and not _find_nvidia_smi():
         res["driver_ok"] = False
         res["message"] = "未检测到 NVIDIA 显卡驱动（请先安装 NVIDIA 官方驱动 572+）"
         return res
     try:
-        gpus = enumerate_nvidia_gpus()
         res["gpu_count"] = len(gpus)
         if gpus:
             idx = get_active_gpu_device(gpus=gpus) if device is None else max(0, min(len(gpus) - 1, int(device)))
@@ -911,6 +1037,28 @@ def get_host_memory_info() -> dict[str, float]:
         except Exception:
             pass
     else:
+        try:
+            meminfo: dict[str, float] = {}
+            with open("/proc/meminfo", "r", encoding="utf-8", errors="replace") as mf:
+                for raw_line in mf:
+                    key, _, rest = raw_line.partition(":")
+                    if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+                        meminfo[key] = float(rest.strip().split()[0]) / (1024**2)
+            if meminfo.get("MemTotal"):
+                total = round(meminfo["MemTotal"], 1)
+                avail = round(meminfo.get("MemAvailable", 0.0), 1)
+                swap_total = round(meminfo.get("SwapTotal", 0.0), 1)
+                swap_free = round(meminfo.get("SwapFree", 0.0), 1)
+                info.update({
+                    "ram_total_gb": total,
+                    "ram_avail_gb": avail,
+                    "commit_total_gb": round(total + swap_total, 1),
+                    "commit_avail_gb": round(avail + swap_free, 1),
+                    "pagefile_gb": swap_total,
+                })
+                return info
+        except (OSError, ValueError, IndexError):
+            pass
         try:
             pages = os.sysconf("SC_PHYS_PAGES")
             page_size = os.sysconf("SC_PAGE_SIZE")
@@ -1011,13 +1159,13 @@ def get_tela_version() -> str:
     try:
         proc = subprocess.run(
             [str(TELA_EXE), "--version"],
-            cwd=str(BIN_DIR),
+            cwd=str(tela_working_dir()),
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=5,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=no_window_flags(),
         )
         out = (proc.stdout or proc.stderr or "").strip()
         m = re.search(r"tela\s+([0-9]+\.[0-9]+\.[0-9]+[^\s]*)", out, re.I)
@@ -1588,7 +1736,7 @@ class TaskManager:
     ) -> int:
         if self.cancel_flag:
             raise RuntimeError("任务已取消")
-        work_cwd = cwd or BIN_DIR
+        work_cwd = cwd or tela_working_dir()
         cmd_display = " ".join(f'"{c}"' if (" " in c and not c.startswith('"')) else c for c in cmd)
         self.log(f"[CMD] {cmd_display}")
         if env:
@@ -1609,7 +1757,7 @@ class TaskManager:
                 else:
                     merged_env[k] = v
 
-        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        creationflags = no_window_flags()
         if capture_tela_hud:
             proc = subprocess.Popen(
                 cmd,
@@ -1763,7 +1911,7 @@ def probe_media_file(file_path: Path) -> dict[str, Any]:
             encoding="utf-8",
             errors="replace",
             timeout=10,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=no_window_flags(),
         )
         data = json.loads(proc.stdout or "{}")
         for st in data.get("streams", []):
@@ -2950,7 +3098,7 @@ def _validate_l0_l2_l3_common(
                 layer="L0",
                 severity="error",
                 hard=True,
-                message=f"NVFP4 注意力 (`attn=fp4`) 需 tela v0.4.11+（当前本机为 tela {tela_version}），请升级 bin/tela.exe 或切回自动。",
+                message=f"NVFP4 注意力 (`attn=fp4`) 需 tela v0.4.11+（当前本机为 tela {tela_version}），请升级本机 Tela 引擎或切回自动。",
                 fix_label="注意力精度切回自动",
                 fix_patch={"attn_quant": "auto"},
             )
@@ -4064,7 +4212,7 @@ def compile_swap_plan(
                     layer="L0",
                     severity="warn",
                     hard=False,
-                    message="当前 Windows 版 tela 引擎未内置 CodecOPSD 码流分析器 (codec_gazer=false)，已自动回退 full；建议改用 `--ref-cache auto` 获取 1.45× 加速。",
+                    message="当前 tela 引擎未内置 CodecOPSD 码流分析器 (codec_gazer=false)，已自动回退 full；建议改用 `--ref-cache auto` 获取 1.45× 加速。",
                     fix_label="改用 DnA 参考缓存 (auto)",
                     fix_patch={"ref_tokens": "full", "ref_cache": "auto"},
                 )
@@ -5329,9 +5477,33 @@ def api_parse_comfy_recipe(req: ComfyParseReq) -> dict[str, Any]:
 
 @app.post("/api/pick-folder")
 def api_pick_folder(request: Request) -> dict[str, str]:
-    if os.name != "nt":
-        return {"path": ""}
     title = message("请选择文件夹", request_language(request.headers.get("accept-language", ""))).replace("'", "''")
+    if os.name != "nt":
+        # Linux desktops usually expose a GTK/Qt folder chooser; fall back to
+        # the editable text field in the UI when none is installed.
+        for exe, args in (
+            ("zenity", ["--file-selection", "--directory", "--title", title]),
+            ("kdialog", ["--getexistingdirectory", title]),
+            ("yad", ["--file-selection", "--directory", "--title", title]),
+        ):
+            found = shutil.which(exe)
+            if not found:
+                continue
+            try:
+                proc = subprocess.run(
+                    [found, *args],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=120,
+                )
+                path = (proc.stdout or "").strip()
+                if proc.returncode == 0 and path:
+                    return {"path": path}
+            except Exception:
+                continue
+        return {"path": ""}
     ps_script = (
         "Add-Type -AssemblyName System.Windows.Forms; "
         "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
@@ -5831,6 +6003,12 @@ def _local_ai_search_roots() -> list[Path]:
         os.path.join(os.environ.get("USERPROFILE", ""), "anaconda3"),
         os.path.join(os.environ.get("USERPROFILE", ""), "miniconda3"),
         r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/opt/homebrew/bin",
+        str(Path.home() / "miniconda3" / "bin"),
+        str(Path.home() / "anaconda3" / "bin"),
+        str(tela_root_dir() / "bin"),
     ):
         if p and Path(p).is_dir():
             roots.append(Path(p))
@@ -5863,9 +6041,9 @@ def _worker_fix_cublas() -> dict[str, Any]:
 
     missing = details["missing_dlls"]
     pkgs: list[str] = []
-    if "cudart64_12.dll" in missing:
+    if any("cudart" in name for name in missing):
         pkgs.append("nvidia-cuda-runtime-cu12")
-    if "cublas64_12.dll" in missing or "cublasLt64_12.dll" in missing:
+    if any("cublas" in name for name in missing):
         pkgs.append("nvidia-cublas-cu12")
 
     TASKS.log(f"⬇ 正在通过 pip 安装 NVIDIA 官方 CUDA 12 运行库包 ({', '.join(pkgs)})...")
@@ -5967,25 +6145,56 @@ def _worker_fix_ffmpeg() -> dict[str, Any]:
             mirror_url = f"https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/{exe_name}"
             if _download_file_stream(mirror_url, BIN_DIR / exe_name, exe_name):
                 TASKS.log(f"  ✓ 组件已就位：{BIN_DIR / exe_name}")
+    else:
+        TASKS.log("⬇ 正在下载 Linux 静态版 FFmpeg 与 FFprobe...")
+        archive = BIN_DIR / "ffmpeg-static.tar.xz"
+        if _download_file_stream(
+            "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz",
+            archive,
+            "FFmpeg static",
+        ):
+            try:
+                with tarfile.open(archive, "r:xz") as tf:
+                    for member in tf.getmembers():
+                        if not member.isfile() or Path(member.name).name not in ("ffmpeg", "ffprobe"):
+                            continue
+                        if find_tool(Path(member.name).name):
+                            continue
+                        src = tf.extractfile(member)
+                        if src is None:
+                            continue
+                        dst = BIN_DIR / Path(member.name).name
+                        with open(dst, "wb") as out:
+                            shutil.copyfileobj(src, out)
+                        dst.chmod(0o755)
+                        TASKS.log(f"  ✓ 组件已就位：{dst}")
+            except Exception as exc:
+                TASKS.log(f"  ⚠ 解压 FFmpeg 静态包失败：{exc}")
+            finally:
+                archive.unlink(missing_ok=True)
 
     if find_tool("ffmpeg") and find_tool("ffprobe"):
+        TASKS.log(f"✓ FFmpeg 安装就绪：{find_tool('ffmpeg')}")
         return {"ok": True}
 
-    TASKS.log("尝试调用 winget 兜底安装 FFmpeg ...")
-    rc = TASKS.run_cmd([
-        "winget",
-        "install",
-        "--id",
-        "Gyan.FFmpeg",
-        "-e",
-        "--accept-source-agreements",
-        "--accept-package-agreements",
-    ])
-    refresh_windows_path()
-    if rc != 0 and not (find_tool("ffmpeg") and find_tool("ffprobe")):
-        raise RuntimeError("自动配置 FFmpeg 未成功，请检查网络连接后重试。")
-    TASKS.log(f"✓ FFmpeg 安装就绪：{find_tool('ffmpeg')}")
-    return {"ok": True}
+    if os.name == "nt":
+        TASKS.log("尝试调用 winget 兜底安装 FFmpeg ...")
+        rc = TASKS.run_cmd([
+            "winget",
+            "install",
+            "--id",
+            "Gyan.FFmpeg",
+            "-e",
+            "--accept-source-agreements",
+            "--accept-package-agreements",
+        ])
+        refresh_windows_path()
+        if rc != 0 and not (find_tool("ffmpeg") and find_tool("ffprobe")):
+            raise RuntimeError("自动配置 FFmpeg 未成功，请检查网络连接后重试。")
+        TASKS.log(f"✓ FFmpeg 安装就绪：{find_tool('ffmpeg')}")
+        return {"ok": True}
+
+    raise RuntimeError("请在 Linux 上安装 FFmpeg（例如 sudo apt install ffmpeg）后重试。")
 
 
 @app.post("/api/fix-ffmpeg")
@@ -6398,6 +6607,20 @@ def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
 def api_open_folder() -> dict[str, Any]:
     if os.name == "nt":
         subprocess.Popen(["explorer", str(OUTPUT_DIR)])
+    else:
+        for exe, prefix in (("xdg-open", []), ("gio", ["open"]), ("open", [])):
+            found = shutil.which(exe)
+            if not found:
+                continue
+            try:
+                subprocess.Popen(
+                    [found, *prefix, str(OUTPUT_DIR)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                break
+            except OSError:
+                continue
     return {"ok": True, "path": str(OUTPUT_DIR)}
 
 
@@ -6508,7 +6731,7 @@ def _image_to_data_uri(img_path: Path, max_side: int = 1024) -> str:
                 ],
                 capture_output=True,
                 timeout=15,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=no_window_flags(),
             )
             if proc.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
                 return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
@@ -6543,7 +6766,7 @@ def _video_frames_to_data_uri(video_path: Path) -> str:
             [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-q:v", "4", "-frames:v", "1", str(tmp_jpg)],
             capture_output=True,
             timeout=30,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=no_window_flags(),
         )
         if proc.returncode != 0 or not tmp_jpg.is_file() or tmp_jpg.stat().st_size == 0:
             raise HTTPException(status_code=500, detail="从原视频抽取画面失败，请确认视频文件完整。")
@@ -8083,6 +8306,19 @@ def _open_app_window(url: str) -> None:
                     return
                 except Exception:
                     pass
+    else:
+        for exe in ("google-chrome", "chromium", "chromium-browser"):
+            found = shutil.which(exe)
+            if found:
+                try:
+                    subprocess.Popen(
+                        [found, f"--app={url}", "--window-size=1400,920"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    return
+                except OSError:
+                    continue
     webbrowser.open(url)
 
 

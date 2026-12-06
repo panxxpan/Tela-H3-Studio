@@ -2153,7 +2153,7 @@
           <span class="sub">关联 ComfyUI 目录仅硬链接 MiniMax-H3 文件，零空间占用且不污染其他模型</span>
         </div>
         <div style="display:flex;gap:7px;">
-          <input type="text" id="mgrDirInput" placeholder="如 D:\Tela_Models 或 C:\ComfyUI\models" style="flex:1;background:#fff;" />
+          <input type="text" id="mgrDirInput" placeholder="如 /home/user/Tela_Models 或 /path/to/ComfyUI/models" style="flex:1;background:#fff;" />
           <button class="btn btn-sm" onclick="browseFolder('mgrDirInput')">浏览</button>
           <button class="btn btn-sm btn-blue" onclick="applyComfyDir()">关联 / 扫描目录</button>
         </div>
@@ -2332,7 +2332,7 @@
           <input type="number" class="mono" id="cfgVramCustomGb" min="4.0" max="96.0" step="0.5" placeholder="例如 22" style="width:110px;background:#fff;" oninput="updateCustomVramBadge()" />
           <span class="sub mono" id="cfgVramCustomRange">范围：4.0 ~ 30.5 GB</span>
         </div>
-        <div class="sub" style="line-height:1.45;">安全线不是简单按固定百分比，而是按「物理总显存 − Windows 桌面占用 − 安全缓冲」算出；可随时切换档位或自填数值，视频 / 换人 / 生图全局生效。</div>
+        <div class="sub" style="line-height:1.45;">安全线不是简单按固定百分比，而是按「物理总显存 − 系统/桌面占用 − 安全缓冲」算出；可随时切换档位或自填数值，视频 / 换人 / 生图全局生效。</div>
       </div>
       <div class="sw-row">
         <span>低内存保护：Qwen3-VL 文本编码器启用 <code class="mono">text=int4</code>（约省 12GB 内存）</span>
@@ -2525,7 +2525,7 @@
           <span>最佳兼容版本 <code class="mono" id="updTelaBest" data-i18n-skip>v0.4.23</code></span>
           <span>完整功能最低要求 <code class="mono" id="updTelaMin" data-i18n-skip>v0.4.21</code></span>
         </div>
-        <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updTelaSummary">正在核对本机 bin/tela.exe 与最佳兼容版本...</div>
+        <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updTelaSummary">正在核对本机 Tela 引擎与最佳兼容版本...</div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;">
           <a class="btn btn-sm" id="updTelaLink" href="https://github.com/sfumato-ai/tela/releases" target="_blank" rel="noopener">前往 Tela 官方 Releases ↗</a>
           <button type="button" class="btn btn-sm" onclick="closeModal('updateModal');openModal('modelsModal')">打开模型管家</button>
@@ -3962,7 +3962,7 @@ function enforceManualFoolproofing() {
     if (psWm === 'manual') {
       setFieldHint('psRefTokHint', '手动分窗下仅支持 full（引擎互斥）', 'warn');
     } else if (noCodecGazer) {
-      setFieldHint('psRefTokHint', 'Windows 版未内置 CodecOPSD 分析器，请用右侧 DnA 参考缓存', '');
+      setFieldHint('psRefTokHint', '当前 tela 引擎未内置 CodecOPSD 分析器，请用右侧 DnA 参考缓存', '');
     } else if (lastPreviewPlan?.effective?.use_window && task === 'swap' && psRt.value !== 'full') {
       setFieldHint('psRefTokHint', '当前长片已自动滑窗，执行时自动回退 full', 'warn');
     } else {
@@ -6469,7 +6469,7 @@ function renderModelManager() {
     const showUpgrade = !!tCaps.needs_upgrade && !!doc.tela_version;
     telaVerBox.classList.toggle('hidden', !showUpgrade);
     if (showUpgrade) {
-      telaVerTxt.textContent = `当前本机引擎为 tela ${doc.tela_version}，建议升级 bin/tela.exe 至最佳兼容版 v${tCaps.best_version || tCaps.recommended_version || '0.4.23'} 以解锁 DnA 参考缓存、50系 attn=fp4、无接缝羽化 VAE 与 Viggle Remake。`;
+      telaVerTxt.textContent = `当前本机引擎为 tela ${doc.tela_version}，建议升级本机 Tela 引擎至最佳兼容版 v${tCaps.best_version || tCaps.recommended_version || '0.4.23'} 以解锁 DnA 参考缓存、50系 attn=fp4、无接缝羽化 VAE 与 Viggle Remake。`;
     }
   }
 

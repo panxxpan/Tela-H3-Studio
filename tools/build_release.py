@@ -15,6 +15,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 import zipfile
 
@@ -29,6 +30,7 @@ TOP_LEVEL_FILES = (
     "requirements.txt",
     "run_tela.py",
     "启动Tela创作中台.bat",
+    "启动Tela创作中台.sh",
 )
 
 DOC_FILES = (
@@ -45,6 +47,7 @@ REQUIRED_IN_ZIP = (
     "requirements.txt",
     "run_tela.py",
     "启动Tela创作中台.bat",
+    "启动Tela创作中台.sh",
     "studio/__init__.py",
     "studio/app.py",
     "studio/task_queue.py",
@@ -53,6 +56,7 @@ REQUIRED_IN_ZIP = (
     "studio/i18n.py",
     "studio/model_registry.py",
     "studio/bootstrap.ps1",
+    "studio/bootstrap.sh",
     "studio/static/index.html",
     "studio/static/i18n.js",
     "studio/static/i18n.css",
@@ -136,7 +140,13 @@ def build_zip(root: Path, output_path: Path | None = None) -> Path:
 
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for full, arc in entries:
-            zf.write(full, arcname=arc)
+            info = zipfile.ZipInfo.from_file(full, arcname=arc)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            if arc.endswith(".sh"):
+                # Preserve the executable bit so Linux users can run the launcher directly.
+                info.external_attr = (0o100755 << 16) | (info.external_attr & 0xFFFF)
+            with open(full, "rb") as src, zf.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst)
 
     # Verify archive integrity and absence of forbidden user/runtime files
     with zipfile.ZipFile(out, "r") as zf:
