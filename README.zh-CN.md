@@ -1,4 +1,4 @@
-# Tela Studio v0.3.4 ‘
+# Tela Studio v0.3.4 
 
 [![多语言支持 / Language Support: English · 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#多语言支持--language-support)
 [![Release: v0.3.4](https://img.shields.io/badge/Release-v0.3.4-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)

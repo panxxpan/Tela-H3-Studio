@@ -955,6 +955,16 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
 # Global Task Runner & Live Log Broadcaster (Single GPU Serial Queue)
 # ==============================================================================
 DEBUG_LOG_FILE = OUTPUT_DIR / "latest_debug.log"
+TASK_HISTORY_FILE = ROOT_DIR / "task_history.json"
+TASK_HISTORY_MAX = 500
+
+# One-time migration: task history used to live inside outputs/.
+_LEGACY_TASK_HISTORY_FILE = OUTPUT_DIR / "task_history.json"
+if _LEGACY_TASK_HISTORY_FILE.is_file() and not TASK_HISTORY_FILE.exists():
+    try:
+        shutil.move(str(_LEGACY_TASK_HISTORY_FILE), str(TASK_HISTORY_FILE))
+    except OSError:
+        pass
 
 
 class TaskManager:
@@ -972,6 +982,11 @@ class TaskManager:
         self.hud_lines: list[str] = []
         self.hud_status: str = ""
         self.subscribers: list[queue.Queue[dict[str, Any]]] = []
+        # ---- Serial task queue & persisted history ----
+        self.queue: list[dict[str, Any]] = []
+        self.active: dict[str, Any] | None = None
+        self.history_lock = threading.Lock()
+        self._worker_started = False
 
     def _broadcast(self, payload: dict[str, Any]) -> None:
         for q in list(self.subscribers):
@@ -1020,20 +1035,99 @@ class TaskManager:
         self._broadcast(payload)
 
     def start_task(self, task_type: str, title: str, target_fn, *args) -> None:
+        """Legacy single-task entry. Now enqueues serially instead of raising 409."""
+        params: dict[str, Any] | None = None
+        for arg in args:
+            if isinstance(arg, BaseModel):
+                try:
+                    params = arg.model_dump(mode="json")
+                except Exception:
+                    params = None
+                break
+        self.enqueue(task_type, title, target_fn, *args, kind_hint=task_type, params=params)
+
+    # ------------------------------------------------------------------
+    # Serial queue + persisted task history
+    # ------------------------------------------------------------------
+    def enqueue(
+        self,
+        task_type: str,
+        title: str,
+        target_fn,
+        *args,
+        kind_hint: str = "",
+        params: dict[str, Any] | None = None,
+    ) -> str:
+        now = datetime.datetime.now()
+        base_id = now.strftime("%Y%m%d_%H%M%S_%f")
+        task_id = base_id
         with self.lock:
-            if self.running:
-                raise HTTPException(status_code=409, detail=f"当前正在执行任务：{self.title}，请等待完成或先点击停止。")
-            self.running = True
-            self.task_type = task_type
-            self.title = title
-            self.progress_text = "正在启动..."
-            self.last_error = ""
-            self.last_result = None
-            self.cancel_flag = False
-            self.history.clear()
-            self.hud_lines = []
-            self.hud_status = ""
-            self._broadcast({"clear_hud": True})
+            taken = {q.get("id") for q in self.queue} | ({self.active.get("id")} if self.active else set())
+            bump = 1
+            while task_id in taken:
+                task_id = f"{base_id}_{bump}"
+                bump += 1
+            entry: dict[str, Any] = {
+                "id": task_id,
+                "kind": (kind_hint or task_type).strip().lower(),
+                "task_type": task_type,
+                "title": title,
+                "status": "pending",
+                "submitted_at": now.isoformat(timespec="seconds"),
+                "started_at": "",
+                "finished_at": "",
+                "progress_text": "",
+                "params": params or {},
+                "result": None,
+                "error": "",
+                "result_url": "",
+                "orig_url": "",
+                "out_name": "",
+                "prompt": "",
+                "_fn": target_fn,
+                "_args": args,
+            }
+            p = params or {}
+            entry["prompt"] = str(p.get("prompt") or p.get("custom_prompt") or p.get("role_desc") or "")
+            self.queue.append(entry)
+            start_worker = not self._worker_started
+            if start_worker:
+                self._worker_started = True
+        if start_worker:
+            threading.Thread(target=self._worker_loop, daemon=True).start()
+        return task_id
+
+    def _ensure_worker_running(self) -> None:
+        with self.lock:
+            if self._worker_started or not self.queue:
+                return
+            self._worker_started = True
+        threading.Thread(target=self._worker_loop, daemon=True).start()
+
+    def _worker_loop(self) -> None:
+        while True:
+            with self.lock:
+                if not self.queue:
+                    self._worker_started = False
+                    self.active = None
+                    self.running = False
+                    return
+                entry = self.queue.pop(0)
+                entry["status"] = "running"
+                entry["started_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+                self.active = entry
+                # Mirror legacy fields that run_cmd / workers rely on
+                self.running = True
+                self.task_type = entry.get("task_type", "")
+                self.title = entry.get("title", "")
+                self.progress_text = "正在启动..."
+                self.last_error = ""
+                self.last_result = None
+                self.cancel_flag = False
+                self.history.clear()
+                self.hud_lines = []
+                self.hud_status = ""
+                self._broadcast({"clear_hud": True})
             try:
                 DEBUG_LOG_FILE.write_text(
                     f"=== Tela Studio v{STUDIO_VERSION} Debug Log ({datetime.datetime.now().isoformat()}) ===\n",
@@ -1041,33 +1135,224 @@ class TaskManager:
                 )
             except OSError:
                 pass
-
-        def wrapper() -> None:
-            self.log(f"▶ 开始任务：{title} (类型={task_type})")
+            title = entry.get("title", "")
+            self.log(f"▶ 开始任务：{title} (类型={entry.get('task_type', '')})")
             self.log(f"[调试信息] Python={sys.executable} | 工作目录={ROOT_DIR}")
+            status = "success"
+            error = ""
+            res: Any = None
             try:
-                res = target_fn(*args)
-                if self.cancel_flag:
-                    self.last_error = "任务已手动取消"
-                    self.log("⏹ 任务已由用户手动取消。")
-                else:
-                    self.last_result = res or {"ok": True}
-                    self.log(f"✅ 任务完成：{title}")
+                res = entry["_fn"](*entry["_args"])
             except RuntimeError as exc:
-                self.last_error = str(exc)
-                self.log(f"❌ 任务未完成：{exc}")
+                error = str(exc)
             except Exception as exc:
-                self.last_error = str(exc)
-                self.log(f"❌ 程序内部异常：{exc}")
+                error = str(exc)
                 for tb_line in traceback.format_exc().splitlines():
                     if tb_line.strip():
                         self.log(f"  [Traceback] {tb_line}")
-            finally:
-                with self.lock:
-                    self.proc = None
-                    self.running = False
+            if self.cancel_flag:
+                status = "cancelled"
+                error = "任务已手动取消"
+                self.log("⏹ 任务已由用户手动取消。")
+            elif error:
+                status = "failed"
+                self.log(f"❌ 任务未完成：{error}")
+            else:
+                if isinstance(res, dict):
+                    entry["result"] = res or {"ok": True}
+                    entry["result_url"] = str(res.get("url") or "")
+                    entry["orig_url"] = str(res.get("orig_url") or "")
+                    entry["out_name"] = str(res.get("name") or "")
+                else:
+                    entry["result"] = {"ok": True}
+                self.last_result = entry["result"]
+                self.log(f"✅ 任务完成：{title}")
+            entry["status"] = status
+            entry["error"] = error
+            entry["progress_text"] = self.progress_text
+            entry["finished_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+            if error:
+                self.last_error = error
+            self._append_history(entry)
+            with self.lock:
+                self.proc = None
+                self.active = None
 
-        threading.Thread(target=wrapper, daemon=True).start()
+    def _public_entry(self, entry: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in entry.items() if not k.startswith("_")}
+
+    def _load_history(self) -> list[dict[str, Any]]:
+        try:
+            if TASK_HISTORY_FILE.is_file():
+                data = json.loads(TASK_HISTORY_FILE.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    return [x for x in data if isinstance(x, dict)]
+        except Exception:
+            pass
+        return []
+
+    def _save_history(self, items: list[dict[str, Any]]) -> None:
+        tmp = TASK_HISTORY_FILE.with_name(TASK_HISTORY_FILE.name + ".tmp")
+        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(str(tmp), str(TASK_HISTORY_FILE))
+
+    def _append_history(self, entry: dict[str, Any]) -> None:
+        rec = self._public_entry(entry)
+        with self.history_lock:
+            items = self._load_history()
+            items.insert(0, rec)
+            del items[TASK_HISTORY_MAX:]
+            try:
+                self._save_history(items)
+            except OSError:
+                pass
+
+    def _find_entry(self, task_id: str) -> tuple[str, dict[str, Any] | None]:
+        with self.lock:
+            if self.active and self.active.get("id") == task_id:
+                return "active", self.active
+            for q in self.queue:
+                if q.get("id") == task_id:
+                    return "queue", q
+        with self.history_lock:
+            for h in self._load_history():
+                if h.get("id") == task_id:
+                    return "history", h
+        return "", None
+
+    def cancel_task(self, task_id: str) -> str:
+        entry = None
+        with self.lock:
+            if self.active and self.active.get("id") == task_id:
+                self.cancel_flag = True
+                if self.proc and self.proc.poll() is None:
+                    try:
+                        self.proc.terminate()
+                    except Exception:
+                        pass
+                return "active_requested"
+            for i, q in enumerate(self.queue):
+                if q.get("id") == task_id:
+                    entry = self.queue.pop(i)
+                    break
+        if entry is not None:
+            entry["status"] = "cancelled"
+            entry["error"] = "任务已手动取消"
+            entry["finished_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+            self._append_history(entry)
+            return "removed"
+        where, _ = self._find_entry(task_id)
+        return "already_done" if where == "history" else "not_found"
+
+    def cancel_many(self, ids: list[str]) -> dict[str, str]:
+        results = {tid: self.cancel_task(tid) for tid in ids}
+        summary = {"removed": 0, "active_requested": 0, "already_done": 0, "not_found": 0}
+        for res in results.values():
+            if res in summary:
+                summary[res] += 1
+        return {"results": results, "summary": summary}
+
+    def delete_tasks(self, ids: list[str]) -> dict[str, list[str]]:
+        deleted: list[str] = []
+        skipped: list[str] = []
+        for tid in ids:
+            entry = None
+            with self.lock:
+                if self.active and self.active.get("id") == tid:
+                    skipped.append(tid)
+                    continue
+                for i, q in enumerate(self.queue):
+                    if q.get("id") == tid:
+                        entry = self.queue.pop(i)
+                        break
+            if entry is not None:
+                entry["status"] = "cancelled"
+                entry["error"] = "任务已手动取消"
+                entry["finished_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+                self._append_history(entry)
+                deleted.append(tid)
+                continue
+            with self.history_lock:
+                items = self._load_history()
+                remain = [h for h in items if h.get("id") != tid]
+                if len(remain) == len(items):
+                    skipped.append(tid)
+                    continue
+                try:
+                    self._save_history(remain)
+                except OSError:
+                    skipped.append(tid)
+                    continue
+            deleted.append(tid)
+        return {"deleted": deleted, "skipped": skipped}
+
+    def clear_history(self) -> int:
+        with self.history_lock:
+            count = len(self._load_history())
+            try:
+                self._save_history([])
+            except OSError:
+                pass
+            return count
+
+    def requeue_from_history(self, history_id: str, override_params: dict[str, Any] | None = None) -> str:
+        where, entry = self._find_entry(history_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        kind = str(entry.get("kind") or "")
+        base_params = dict(entry.get("params") or {})
+        if kind not in ("image", "video", "swap") or not base_params:
+            raise HTTPException(status_code=400, detail="该任务不支持重跑")
+        cfg = load_config()
+        if not cfg.get("models_dir"):
+            raise HTTPException(status_code=400, detail="请先配置模型目录")
+        doc = run_tela_doctor(cfg["models_dir"])
+        merged = {**base_params, **(override_params or {})}
+        if kind == "image":
+            merged = {k: v for k, v in merged.items() if k in ImageGenReq.model_fields}
+            req = ImageGenReq(**merged)
+            title = "生成超清图像"
+            worker = _worker_gen_image
+        elif kind == "video":
+            merged = {k: v for k, v in merged.items() if k in VideoGenReq.model_fields}
+            req = VideoGenReq(**merged)
+            frames = seconds_to_h3_frames(req.seconds)
+            title = f"生成 {req.seconds:g} 秒 ({frames}帧) 有声视频"
+            worker = _worker_gen_video
+        else:
+            merged = {k: v for k, v in merged.items() if k in SwapGenReq.model_fields}
+            req = SwapGenReq(**merged)
+            title = "视频换人 (5秒试片)" if req.duration_mode == "preview_5s" else "视频换人 (全长输出)"
+            worker = _worker_gen_swap
+        return self.enqueue(
+            "generate",
+            f"🔁 重跑 · {title}",
+            worker,
+            req,
+            cfg,
+            doc,
+            kind_hint=kind,
+            params=req.model_dump(mode="json"),
+        )
+
+    def state_dict(self) -> dict[str, Any]:
+        with self.lock:
+            active = None
+            if self.active:
+                active = self._public_entry(self.active)
+                active["progress_text"] = self.progress_text
+            queue = [self._public_entry(q) for q in self.queue]
+            return {
+                "running": self.running,
+                "task_type": self.task_type,
+                "title": self.title,
+                "progress_text": self.progress_text,
+                "last_error": self.last_error,
+                "last_result": self.last_result,
+                "active": active,
+                "queue": queue,
+            }
+
 
     def run_cmd(
         self,
@@ -4075,6 +4360,7 @@ class ImageGenReq(BaseModel):
     knots: str = ""
     seed: int = -1
     extra_args: str = ""
+    out_name: str = ""
     expert_override: bool = False
 
 
@@ -4128,6 +4414,7 @@ class VideoGenReq(BaseModel):
     audio_mode: str = "generate"  # generate | forced | custom_file | none
     seed: int = -1
     extra_args: str = ""
+    out_name: str = ""
     expert_override: bool = False
 
 
@@ -4187,6 +4474,7 @@ class SwapGenReq(BaseModel):
     audio_mode: str = "auto"
     seed: int = 1489
     extra_args: str = ""
+    out_name: str = ""
     expert_override: bool = False
 
 
@@ -4257,14 +4545,7 @@ def api_status() -> dict[str, Any]:
             "drives": list_windows_drives(),
         },
         "models": scan,
-        "task": {
-            "running": TASKS.running,
-            "task_type": TASKS.task_type,
-            "title": TASKS.title,
-            "progress_text": TASKS.progress_text,
-            "last_error": TASKS.last_error,
-            "last_result": TASKS.last_result,
-        },
+        "task": TASKS.state_dict(),
     }
 
 
@@ -4296,20 +4577,128 @@ def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
 
 @app.get("/api/task")
 def api_task_state() -> dict[str, Any]:
-    return {
-        "running": TASKS.running,
-        "task_type": TASKS.task_type,
-        "title": TASKS.title,
-        "progress_text": TASKS.progress_text,
-        "last_error": TASKS.last_error,
-        "last_result": TASKS.last_result,
-    }
+    return TASKS.state_dict()
 
 
 @app.post("/api/task/cancel")
 def api_task_cancel() -> dict[str, Any]:
     TASKS.cancel()
     return {"ok": True}
+
+
+class TaskIdsReq(BaseModel):
+    ids: list[str] = []
+
+
+class TaskClearReq(BaseModel):
+    confirm: bool = False
+
+
+class TaskRetryReq(BaseModel):
+    params: dict[str, Any] | None = None
+
+
+def _task_brief(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": entry.get("id", ""),
+        "kind": entry.get("kind", ""),
+        "title": entry.get("title", ""),
+        "status": entry.get("status", ""),
+        "submitted_at": entry.get("submitted_at", ""),
+        "started_at": entry.get("started_at", ""),
+        "finished_at": entry.get("finished_at", ""),
+        "progress_text": entry.get("progress_text", ""),
+        "result_url": entry.get("result_url", ""),
+        "orig_url": entry.get("orig_url", ""),
+        "out_name": entry.get("out_name", ""),
+        "prompt": (entry.get("prompt") or "")[:160],
+        "error": (entry.get("error") or "")[:200],
+    }
+
+
+def _task_row_filter(items: list[dict[str, Any]], kind: str, status: str, search: str) -> list[dict[str, Any]]:
+    kind = (kind or "").strip().lower()
+    status = (status or "").strip().lower()
+    search = (search or "").strip().lower()
+    out = []
+    for it in items:
+        if kind and it.get("kind") != kind:
+            continue
+        if status and it.get("status") != status:
+            continue
+        if search:
+            hay = f"{it.get('title', '')} {it.get('prompt', '')} {it.get('out_name', '')}".lower()
+            if search not in hay:
+                continue
+        out.append(it)
+    return out
+
+
+@app.get("/api/tasks")
+def api_tasks_list(kind: str = "", status: str = "", search: str = "", limit: int = 200) -> dict[str, Any]:
+    with TASKS.lock:
+        active = None
+        if TASKS.active:
+            active = TASKS._public_entry(TASKS.active)
+            active["progress_text"] = TASKS.progress_text
+        queue = [TASKS._public_entry(q) for q in TASKS.queue]
+    with TASKS.history_lock:
+        history = TASKS._load_history()
+    limit = max(1, min(int(limit or 200), TASK_HISTORY_MAX))
+    return {
+        "active": _task_brief(active) if active else None,
+        "queue": [_task_brief(q) for q in queue],
+        "history": [_task_brief(h) for h in _task_row_filter(history, kind, status, search)][:limit],
+        "history_total": len(history),
+        "storage": {"file": str(TASK_HISTORY_FILE), "count": len(history), "max": TASK_HISTORY_MAX},
+    }
+
+
+@app.post("/api/tasks/cancel_many")
+def api_tasks_cancel_many(req: TaskIdsReq) -> dict[str, Any]:
+    return TASKS.cancel_many([str(x) for x in req.ids if str(x).strip()])
+
+
+@app.post("/api/tasks/history/clear")
+def api_tasks_history_clear(req: TaskClearReq) -> dict[str, Any]:
+    if not req.confirm:
+        raise HTTPException(status_code=400, detail="清空历史需要确认")
+    removed = TASKS.clear_history()
+    return {"ok": True, "removed": removed}
+
+
+@app.post("/api/tasks/history/delete_many")
+def api_tasks_history_delete_many(req: TaskIdsReq) -> dict[str, Any]:
+    result = TASKS.delete_tasks([str(x) for x in req.ids if str(x).strip()])
+    return {"ok": True, "deleted": result["deleted"], "skipped": result["skipped"]}
+
+
+@app.delete("/api/tasks/history/{task_id}")
+def api_tasks_history_delete(task_id: str) -> dict[str, Any]:
+    result = TASKS.delete_tasks([task_id])
+    return {"ok": True, "deleted": task_id in result["deleted"], "skipped": result["skipped"]}
+
+
+@app.post("/api/tasks/{task_id}/cancel")
+def api_task_cancel_one(task_id: str) -> dict[str, Any]:
+    return {"ok": True, "result": TASKS.cancel_task(task_id)}
+
+
+@app.post("/api/tasks/{task_id}/retry")
+def api_task_retry(task_id: str, req: TaskRetryReq | None = None) -> dict[str, Any]:
+    new_id = TASKS.requeue_from_history(task_id, (req.params if req else None))
+    return {"ok": True, "task_id": new_id, "status": "pending"}
+
+
+@app.get("/api/tasks/{task_id}")
+def api_task_detail(task_id: str) -> dict[str, Any]:
+    where, entry = TASKS._find_entry(task_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    full = TASKS._public_entry(entry)
+    if where == "active":
+        full["progress_text"] = TASKS.progress_text
+    return {"source": where, "task": full}
 
 
 @app.get("/api/logs/full")
@@ -5023,6 +5412,74 @@ async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
+# ---- Media preview & custom output naming helpers ----
+_MEDIA_PREVIEW_EXTS = {
+    ".png", ".jpg", ".jpeg", ".webp", ".gif",
+    ".mp4", ".mov", ".webm",
+    ".mp3", ".wav", ".m4a", ".aac", ".flac",
+}
+
+
+def _clean_out_rel(raw: str) -> str:
+    """Sanitize a user output name into a safe slash-separated relative path.
+
+    Treats both slashes and backslashes as separators, drops drive letters,
+    '.'/'..' segments and characters illegal on Windows. "" means unusable.
+    """
+    parts: list[str] = []
+    for seg in re.split(r"[\\/]+", str(raw or "").strip()):
+        seg = re.sub(r"^[A-Za-z]:", "", seg.strip())
+        seg = re.sub(r'[<>:"|?*\x00-\x1f]', "_", seg).strip().rstrip(".")
+        if not seg or seg in (".", ".."):
+            continue
+        parts.append(seg)
+    return "/".join(parts)
+
+
+def _resolve_out_path(base_dir: Path, raw_name: str, auto_name: str, ext: str) -> Path:
+    """Final output path: custom relative name (subfolders kept) or timestamped auto name."""
+    rel = _clean_out_rel(raw_name)
+    if not rel:
+        return base_dir / auto_name
+    *dirs, stem = rel.split("/")
+    if stem.lower().endswith(ext):
+        stem = stem[: -len(ext)]
+    if not stem:
+        return base_dir / auto_name
+    target = base_dir.joinpath(*dirs) / (stem + ext)
+    if target.exists():
+        bump = 1
+        while True:
+            cand = target.with_name(f"{stem}_{bump}{ext}")
+            if not cand.exists():
+                target = cand
+                break
+            bump += 1
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _outputs_url(out_path: Path) -> str:
+    try:
+        return "/outputs/" + out_path.relative_to(OUTPUT_DIR).as_posix()
+    except ValueError:
+        return ""
+
+
+@app.get("/api/previewfile")
+def api_preview_file(path: str = "") -> FileResponse:
+    """Serve a local media file for hover previews (extension-whitelisted, read-only)."""
+    raw = (path or "").strip()
+    if not raw or len(raw) > 512:
+        raise HTTPException(status_code=400, detail="无效的文件名")
+    p = Path(raw)
+    if not p.is_absolute() or p.suffix.lower() not in _MEDIA_PREVIEW_EXTS:
+        raise HTTPException(status_code=400, detail="不支持的预览文件类型")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return FileResponse(str(p))
+
+
 def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
     try:
         meta_path = out_path.with_suffix(".meta.json")
@@ -5038,12 +5495,13 @@ def api_gallery() -> dict[str, Any]:
         d = OUTPUT_DIR / folder
         if not d.is_dir():
             continue
-        for p in d.iterdir():
-            if p.suffix.lower() not in (".png", ".jpg", ".webp", ".mp4"):
+        for p in d.rglob("*"):
+            if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".webp", ".mp4"):
                 continue
             if p.name.endswith("_orig_ref.mp4"):
                 continue
-            orig_pair = d / f"{p.stem}_orig_ref.mp4"
+            sub = "" if p.parent == d else p.parent.relative_to(d).as_posix() + "/"
+            orig_pair = p.parent / f"{p.stem}_orig_ref.mp4"
             meta_file = p.with_suffix(".meta.json")
             meta_obj: dict[str, Any] = {}
             if meta_file.is_file():
@@ -5054,9 +5512,10 @@ def api_gallery() -> dict[str, Any]:
             items.append({
                 "kind": kind,
                 "name": p.name,
+                "rel": f"{sub}{p.name}",
                 "path": str(p),
-                "url": f"/outputs/{folder}/{p.name}",
-                "orig_url": f"/outputs/{folder}/{orig_pair.name}" if orig_pair.is_file() else "",
+                "url": f"/outputs/{folder}/{sub}{p.name}",
+                "orig_url": f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file() else "",
                 "mtime": p.stat().st_mtime,
                 "time_str": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%m-%d %H:%M"),
                 "size_mb": round(p.stat().st_size / (1024**2), 2),
@@ -5073,11 +5532,11 @@ def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
     if not folder:
         raise HTTPException(status_code=400, detail="无效的作品类型")
     name = req.name.strip()
-    if not name or "/" in name or "\\" in name or ".." in name or Path(name).name != name:
+    if not name or ".." in name or Path(name).is_absolute():
         raise HTTPException(status_code=400, detail="无效的文件名")
     base_dir = (OUTPUT_DIR / folder).resolve()
     target = (base_dir / name).resolve()
-    if target.parent != base_dir or not target.is_file():
+    if target == base_dir or not target.is_relative_to(base_dir) or not target.is_file():
         raise HTTPException(status_code=404, detail="找不到指定作品文件")
     deleted: list[str] = []
     try:
@@ -5089,8 +5548,8 @@ def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
     if meta_sidecar.is_file():
         meta_sidecar.unlink(missing_ok=True)
     if req.kind == "swap":
-        orig_pair = (base_dir / f"{target.stem}_orig_ref.mp4").resolve()
-        if orig_pair.parent == base_dir and orig_pair.is_file():
+        orig_pair = (target.parent / f"{target.stem}_orig_ref.mp4").resolve()
+        if orig_pair.is_file():
             orig_pair.unlink(missing_ok=True)
             deleted.append(orig_pair.name)
     return {"ok": True, "deleted": deleted}
@@ -5853,7 +6312,7 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     size = IMAGE_SIZE_MAP.get((req.aspect, req.megapixels), "1536x2720")
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
     out_name = f"img_{ts}_{size}.png"
-    out_path = OUTPUT_DIR / "images" / out_name
+    out_path = _resolve_out_path(OUTPUT_DIR / "images", req.out_name, out_name, ".png")
 
     refs = [r.strip() for r in req.ref_images if r.strip()]
     if not refs and req.ref_image.strip():
@@ -5913,8 +6372,8 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     return {
         "kind": "image",
         "path": str(out_path),
-        "url": f"/outputs/images/{out_name}",
-        "name": out_name,
+        "url": _outputs_url(out_path),
+        "name": out_path.name,
         "size": size,
         "used_h3_image_dit": is_h3_img,
     }
@@ -5926,7 +6385,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     sec_tag = f"{req.seconds:g}"
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
     out_name = f"vid_{ts}_{sec_tag}s_{target_size}.mp4"
-    out_path = OUTPUT_DIR / "videos" / out_name
+    out_path = _resolve_out_path(OUTPUT_DIR / "videos", req.out_name, out_name, ".mp4")
 
     submode = req.video_submode or "standard"
     items = [x.strip() for x in req.ref_items if x.strip()]
@@ -6012,8 +6471,8 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     return {
         "kind": "video",
         "path": str(out_path),
-        "url": f"/outputs/videos/{out_name}",
-        "name": out_name,
+        "url": _outputs_url(out_path),
+        "name": out_path.name,
         "size": target_size,
         "seconds": req.seconds,
     }
@@ -6049,7 +6508,8 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
 
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
     stem = f"swap_{ts}_{'5s' if req.duration_mode == 'preview_5s' else 'full'}"
-    out_path = OUTPUT_DIR / "swaps" / f"{stem}.mp4"
+    # Custom out_name only renames the final swap; cache/orig_ref intermediates keep auto names.
+    out_path = _resolve_out_path(OUTPUT_DIR / "swaps", req.out_name, f"{stem}.mp4", ".mp4")
     orig_ref_path = OUTPUT_DIR / "swaps" / f"{stem}_orig_ref.mp4"
     guide_input_path = OUTPUT_DIR / "cache" / f"{stem}_guide_in.mp4"
 
@@ -6167,7 +6627,7 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     return {
         "kind": "swap",
         "path": str(out_path),
-        "url": f"/outputs/swaps/{out_path.name}",
+        "url": _outputs_url(out_path),
         "orig_url": f"/outputs/swaps/{orig_ref_path.name}" if orig_ref_path.is_file() else "",
         "name": out_path.name,
         "size": target_size,
@@ -6180,8 +6640,11 @@ def api_gen_image(req: ImageGenReq) -> dict[str, Any]:
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先配置模型目录")
     doc = run_tela_doctor(cfg["models_dir"])
-    TASKS.start_task("generate", "生成超清图像", _worker_gen_image, req, cfg, doc)
-    return {"ok": True}
+    task_id = TASKS.enqueue(
+        "generate", "生成超清图像", _worker_gen_image, req, cfg, doc,
+        kind_hint="image", params=req.model_dump(mode="json"),
+    )
+    return {"ok": True, "task_id": task_id, "status": "pending"}
 
 
 @app.post("/api/generate/video")
@@ -6191,8 +6654,11 @@ def api_gen_video(req: VideoGenReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请先配置模型目录")
     doc = run_tela_doctor(cfg["models_dir"])
     frames = seconds_to_h3_frames(req.seconds)
-    TASKS.start_task("generate", f"生成 {req.seconds:g} 秒 ({frames}帧) 有声视频", _worker_gen_video, req, cfg, doc)
-    return {"ok": True}
+    task_id = TASKS.enqueue(
+        "generate", f"生成 {req.seconds:g} 秒 ({frames}帧) 有声视频", _worker_gen_video, req, cfg, doc,
+        kind_hint="video", params=req.model_dump(mode="json"),
+    )
+    return {"ok": True, "task_id": task_id, "status": "pending"}
 
 
 @app.post("/api/generate/swap")
@@ -6202,8 +6668,11 @@ def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请先配置模型目录")
     doc = run_tela_doctor(cfg["models_dir"])
     label = "视频换人 (5秒试片)" if req.duration_mode == "preview_5s" else "视频换人 (全长输出)"
-    TASKS.start_task("generate", label, _worker_gen_swap, req, cfg, doc)
-    return {"ok": True}
+    task_id = TASKS.enqueue(
+        "generate", label, _worker_gen_swap, req, cfg, doc,
+        kind_hint="swap", params=req.model_dump(mode="json"),
+    )
+    return {"ok": True, "task_id": task_id, "status": "pending"}
 
 
 # ==============================================================================
