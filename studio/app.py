@@ -6431,6 +6431,36 @@ def _llm_models_url(base_url: str) -> str:
     return url
 
 
+def _post_chat_completion(url, *, headers, payload, timeout):
+    """Adapt once per rejected option; other errors are returned unchanged."""
+    body = dict(payload)
+    if (urlparse(url).hostname == "api.openai.com" and "max_tokens" in body
+            and re.match(r"^(?:gpt-[5-9]|o[1-9])(?:[.-]|$)", body.get("model", ""))):
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    while True:
+        response = requests.post(url, headers=headers, json=body, timeout=timeout)
+        if response.status_code != 400:
+            return response
+        try:
+            data = response.json()
+        except ValueError:
+            return response
+        error = data.get("error") if isinstance(data, dict) else None
+        if not isinstance(error, dict):
+            return response
+        param = error.get("param")
+        message = str(error.get("message", "")).lower()
+        if param == "max_tokens" and param in body and "max_completion_tokens" in message:
+            body["max_completion_tokens"] = body.pop(param)
+        elif param == "temperature" and param in body and (
+            error.get("code") in ("unsupported_parameter", "unsupported_value")
+            or "not supported" in message or "does not support" in message
+        ):
+            body.pop(param)
+        else:
+            return response
+
+
 def _llm_headers(api_key: str) -> dict[str, str]:
     headers = {"Content-Type": "application/json"}
     k = api_key.strip()
@@ -6580,10 +6610,10 @@ def api_llm_test(req: LlmTestReq) -> dict[str, Any]:
 
     t0 = time.monotonic()
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             _llm_chat_url(base),
             headers=_llm_headers(key),
-            json={"model": model, "messages": [{"role": "user", "content": "Reply with OK only."}], "max_tokens": 64, "temperature": 0},
+            payload={"model": model, "messages": [{"role": "user", "content": "Reply with OK only."}], "max_tokens": 64, "temperature": 0},
             timeout=30,
         )
     except requests.exceptions.Timeout as exc:
@@ -6680,10 +6710,10 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
         ]
 
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             _llm_chat_url(cfg["llm_api_base"]),
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
+            payload={
                 "model": model_name,
                 "messages": [
                     {"role": "system", "content": sys_prompt},
@@ -6852,10 +6882,10 @@ def api_ai_write_prompt(req: AiWritePromptReq) -> dict[str, Any]:
         content.append({"type": "image_url", "image_url": {"url": uri}})
 
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             _llm_chat_url(cfg["llm_api_base"]),
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
+            payload={
                 "model": model_name,
                 "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
                 "temperature": 0.35,
@@ -6951,10 +6981,10 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
         )
 
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             base_url,
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
+            payload={
                 "model": cfg.get("llm_model") or "deepseek-chat",
                 "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text}],
                 "temperature": 0.35,
