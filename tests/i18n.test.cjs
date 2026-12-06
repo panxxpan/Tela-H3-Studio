@@ -38,7 +38,7 @@ async function fixture(saved, storageBlocked = false) {
   const skip = new Element('span', {'data-i18n-skip':''}, [new TextNode('视频生成.png')]);
   const cli = new Element('pre', {id:'pCliOut'}, [new TextNode('--prompt 视频生成')]);
   const close = new Element('button', {'data-i18n-key':'action.close'}, [new TextNode('关闭')]);
-  const langButtons = ['zh-CN','en'].map(locale => new Element('button', {'data-language':locale}));
+  const langButtons = ['zh-CN','zh-TW','en'].map(locale => new Element('button', {'data-language':locale}));
   const body = new Element('body', {}, [label,prompt,select,skip,cli,close,...langButtons]);
   let callback;
   const context = vm.createContext({
@@ -135,4 +135,18 @@ test('generation payloads stay identical across languages for all tasks and mode
     f.i18n.setLanguage('en'); const after=vm.runInContext('JSON.stringify(buildTaskPayload(true))',f.context);
     assert.equal(after,before,mode+'/'+task);
   }
+});
+
+test('Traditional Chinese labels and data survive language changes',async()=>{
+  const f=await fixture('zh-TW');
+  assert.equal(f.label.textContent,'設定');
+  assert.equal(f.label.getAttribute('title'),'儲存設定');
+  assert.equal(f.i18n.text('❌ 接口返回错误 (400)：'),'❌ API 回傳錯誤 (400)：');
+  assert.equal(f.i18n.text(f.i18n.protect('视频生成：猫')),'视频生成：猫');
+  assert.equal(f.i18n.text('猫.png'),'猫.png');
+  f.i18n.setLanguage('en'); f.i18n.setLanguage('zh-TW');
+  assert.equal(f.prompt.value,'视频生成：一只猫');
+  assert.equal(f.close.textContent,'關閉');
+  const load=locale=>JSON.parse(read('studio/static/locales/'+locale+'.json'));
+  assert.deepEqual(Object.keys(load('zh-TW')).sort(),Object.keys(load('zh-CN')).sort());
 });
