@@ -7067,6 +7067,29 @@ def _resolve_listen_port() -> int:
     return _find_free_port(17860)
 
 
+def _lan_ip_addresses() -> list[str]:
+    addresses: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0])
+            if ip not in addresses and not ip.startswith(("127.", "169.254.")):
+                addresses.append(ip)
+    except Exception:
+        pass
+    if not addresses:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("223.5.5.5", 80))
+            ip = probe.getsockname()[0]
+            if ip and not ip.startswith(("127.", "169.254.")):
+                addresses.append(ip)
+        except Exception:
+            pass
+        finally:
+            probe.close()
+    return addresses
+
+
 def _open_app_window(url: str) -> None:
     time.sleep(1.2)
     if os.name == "nt":
@@ -7091,14 +7114,22 @@ def main() -> None:
     import uvicorn
 
     port = _resolve_listen_port()
+    host = (os.environ.get("TELA_HOST") or "0.0.0.0").strip()
+    local_only = host in ("127.0.0.1", "localhost", "::1")
     url = f"http://127.0.0.1:{port}"
+    lan_urls = [] if local_only else [f"http://{ip}:{port}" for ip in _lan_ip_addresses()]
     print(f"\n========================================================")
     print(f"  Tela Studio v{STUDIO_VERSION} {message('console.started')} / {message('console.started', 'en')}: {url}")
+    if lan_urls:
+        print(f"  {message('console.lan_access')} / {message('console.lan_access', 'en')}:")
+        for lan_url in lan_urls:
+            print(f"    {lan_url}")
+        print(f"  {message('console.lan_hint')} / {message('console.lan_hint', 'en')}")
     print(f"  ({message('console.keep_open')} / {message('console.keep_open', 'en')})")
     print(f"========================================================\n")
     if os.environ.get("TELA_NO_BROWSER") != "1":
         threading.Thread(target=_open_app_window, args=(url,), daemon=True).start()
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
     _UVICORN_SERVER = server
     server.run()

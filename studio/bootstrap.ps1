@@ -186,6 +186,50 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
+function Test-AdminRights {
+    try {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        return (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch {
+        return $false
+    }
+}
+
+function Enable-LanFirewallRule {
+    # 局域网访问需要在 Windows 防火墙放行入站端口（17860-17889 覆盖动态选端口区间）
+    try {
+        if (Get-NetFirewallRule -DisplayName "Tela Studio (LAN)" -ErrorAction SilentlyContinue) { return $true }
+    } catch {
+        return $false
+    }
+    $ruleArgs = "-DisplayName 'Tela Studio (LAN)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 17860-17889 -Profile Any -RemoteAddress LocalSubnet -ErrorAction SilentlyContinue | Out-Null"
+    if (Test-AdminRights) {
+        try {
+            Invoke-Expression ("New-NetFirewallRule " + $ruleArgs) -ErrorAction Stop
+            return [bool](Get-NetFirewallRule -DisplayName "Tela Studio (LAN)" -ErrorAction SilentlyContinue)
+        } catch {
+            return $false
+        }
+    }
+    $marker = Join-Path $PSScriptRoot ".firewall_skipped"
+    if (Test-Path -LiteralPath $marker) { return $false }
+    try {
+        Start-Process -FilePath "powershell.exe" -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "New-NetFirewallRule " + $ruleArgs
+        ) -ErrorAction Stop
+    } catch {
+        Set-Content -LiteralPath $marker -Value "LAN firewall rule was declined; run the launcher as administrator once." -Encoding ASCII
+        return $false
+    }
+    return [bool](Get-NetFirewallRule -DisplayName "Tela Studio (LAN)" -ErrorAction SilentlyContinue)
+}
+
+if (Enable-LanFirewallRule) {
+    Write-Host (Get-StudioMessage "bootstrap.firewall_ok") -ForegroundColor Green
+} else {
+    Write-Host (Get-StudioMessage "bootstrap.firewall_hint") -ForegroundColor Yellow
+}
+
 Write-Host (Get-StudioMessage "bootstrap.opening") -ForegroundColor Green
 $env:PYTHONPATH = $RootDir
 $env:TELA_ROOT_DIR = $RootDir
