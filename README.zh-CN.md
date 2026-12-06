@@ -1,13 +1,14 @@
-# Tela Studio v0.3.4 
+# Tela Studio v0.3.6
 
 [![多语言支持 / Language Support: English · 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#多语言支持--language-support)
-[![Release: v0.3.4](https://img.shields.io/badge/Release-v0.3.4-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Release: v0.3.6](https://img.shields.io/badge/Release-v0.3.6-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![最佳兼容引擎: tela v0.4.23](https://img.shields.io/badge/Best%20Engine-tela%20v0.4.23-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 [English](./README.md) | **简体中文**
 
-Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。`tela` 是在本机用 MiniMax-H3 系列模型（Ref2VA / FL2VA / H3-Image）生成视频、人物替换与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，提供**新手模式**与**专业模式**双工作区、**中英文双语一键切换**以及**多显卡设备选择（`--device`）**。
+Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。`tela` 是在本机用 MiniMax-H3（Ref2VA / FL2VA / H3-Image）与 Viggle Remake 系列模型生成视频、人物替换、视频编辑与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，提供**新手模式**与**专业模式**双工作区、**中英文双语一键切换**以及**多显卡设备选择（`--device`）**。
 
-![Tela Studio v0.3.4 主界面](./docs/screenshots/tela-studio-main.png)
+![Tela Studio v0.3.6 主界面](./docs/screenshots/tela-studio-main.png)
 
 > 本仓库仅包含界面层代码：`studio/` 文件夹、`启动Tela创作中台.bat`、双语词典与构建工具。`tela` 主程序、CUDA 运行库和模型权重都不在里面，请按下方步骤准备。本项目为非官方独立作品，与 Sfumato AI 无隶属关系。
 
@@ -22,25 +23,35 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 - 语言切换仅影响界面显示，模型标识、用户提示词、CLI 参数和推理载荷保持完全一致。
 - 了解本地化架构、上游更新后的翻译审计流程及添加新语言的方法，请参阅[本地化文档](./docs/I18N.md)。
 
-## v0.3.4 更新亮点
+## v0.3.6 更新亮点
 
-- **中英文双语界面**（[PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)）：顶部一键切换简体中文 / English，覆盖全工作区、原生文件夹弹窗与双语启动控制台，并内置 JS/Python 自动化测试与 `tools/audit_i18n.py` 词典审计工具。
-- **多显卡选择与 `--device` 支持**（[Issue #1](https://github.com/panxxpan/Tela-H3-Studio/issues/1)）：自动枚举所有 CUDA 可见 NVIDIA 显卡（兼容并显示 `CUDA_VISIBLE_DEVICES`），在「模型管家」和「全局设置」中自由切换运行显卡并保存到 `studio_config.json`，自动向 `tela doctor`、`render`、`quantize` 传入 `--device N`，并基于所选显卡重新计算推荐精度（如 50 系 `NVFP4` vs 40 系 `INT4`）、L0 硬件门禁和显存安全线。
-- **一键发布打包脚本**：新增 `tools/build_release.py`，自动读取版本号并完整打包 `studio/`（含全部双语词典与样式）和文档，杜绝漏文件或夹带本地配置。
+- **内置安全自动更新与一键回滚**：启动时后台异步检查 GitHub Releases 新版本（6 小时本地缓存，离线静默跳过，可在「设置」关闭），发现新版时顶栏亮起 `↑ 新版本` 提示胶囊。点击「一键下载并更新重启」后自动从 GitHub 下载更新包（支持可选加速前缀），强制执行 **SHA-256 完整性校验 + 白名单路径校验 + 自动备份旧版**（保留最近 3 版支持一键回滚），通过 `run_tela.py` 托管进程原子替换程序文件并自动同端口重启刷新页面，绝不触碰 `studio_config.json`、`bin/`、`presets/` 与 `outputs/`；检测到 `.git` 仓库或存在运行任务时自动硬拦截保护。
+- **最佳兼容 Tela 引擎提示**：点击顶栏版本号随时打开「版本更新与兼容信息」弹窗，自动将本机 `bin/tela.exe` 与当前/新版所需的**最佳兼容 Tela 版本（`v0.4.23`，完整功能最低要求 `v0.4.21`）**做比对提示，并附官方 Releases 直达链接。
+- **发版伴随清单自动生成**：`tools/build_release.py` 发版时自动输出 `SHA256SUMS.txt` 与 `update-manifest.json`，用于官方校验与跨版本 Tela 引擎兼容信息下发。
+
+### 延续 v0.3.5 完整特性（`tela v0.4.21–v0.4.23` 全兼容）
+
+- **Viggle Remake 6 步换人与视频编辑（`tela >= 0.4.19`）**：换人页新增三段引擎切换（**Ref2VA 经典换人** / **Viggle 换人 (6步)** / **Viggle 视频编辑**），新手/专业模式实时联动；支持 `--pins` 关键帧锚定与 `--keyframe-until` 动态释放、自动 `[guide, sheets]` 参考顺序、`0.38 / 0.57 MP` 官方档位与 `0.28 MP` 引导提速（总耗时下降约 27.5%）、实时帧号范围防错，并在「模型管家」提供第 4 张可选 Viggle Remake 功能卡。
+- **DnA 参考缓存加速（`--ref-cache off | auto | dna`，`tela >= 0.4.9`）**：可与 Spark-H3 稀疏注意力叠加，重度参考场景提速最高约 `1.45×`；自动探测 Windows 版 `codec_gazer=false` 状态并一键引导改用 `--ref-cache auto`。
+- **RTX 50 系 Blackwell 原生 NVFP4 注意力（`--quant attn=fp4`，`tela >= 0.4.11`）**：专业模式视频与换人均开放 `attn=fp4`（端到端提速约 `1.13–1.21×`、零额外显存），配合严格的 L0 显卡架构与引擎版本门禁，避免非 50 系或旧版引擎报错。
+- **无接缝羽化 Video VAE + `int8:bf16` 高保真 + 核心下载减负 4.8 GB（`tela >= 0.4.16`）**：默认启用 32px 像素羽化无接缝解码，新增 `vae-video-dec=int8:bf16` 高保真选项，强拦截已移除的 `:tile` 旧参数；同时将 `minimax_h3_video_vae_fp16.safetensors` 调整为可选，核心底座由 5 个缩减为 4 个文件。
+- **Windows 中文文件名上传修复**（[PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3)）：上传素材自动转为纯 ASCII + 6 位随机短码保存，彻底规避中文/特殊字符路径导致 `ffprobe` 与 `tela` 读取失败，同时前端完整保留原始文件名显示。
+- **引擎版本能力探测与升级提醒**：自动解析 `tela --version` 解锁对应能力，旧版 `tela` 上自动拦截新参数并提供一键回退，在「模型管家」展示引擎升级引导条。
+- **社区高价值稳定性与体验修复**：新增 `run_tela.py` 启动器彻底解决 ComfyUI 便携包 `python_embeded`（`._pth` 隔离模式）报 `No module named 'studio'`；修复刷新页面后日志区断连空白问题并增加空态隐藏与智能贴底滚动；任务完成/中止显示精确总耗时；新增 `is_accel_lora` 白名单杜绝自动选 LoRA 误挂风格 LoRA；自动隔离不兼容的 `runtime_mixed` 底模并加固空角色描述换人防退回提示词。
 
 ## 需要准备什么
 
 - **系统与显卡**：Windows 10 或 11，NVIDIA 显卡，显存 6GB 起步。`tela` 预编译包面向 `sm_86`、`sm_89`、`sm_120` 架构（RTX 30、40、50 系），多卡主机（如 40 系 + 50 系混插）可直接在界面内指定目标显卡。
 - **显卡驱动**：支持 CUDA 12.8 或更高版本（Windows 推荐 `572+` 驱动）。
-- **磁盘空间**：预留 50GB 以上空间放模型。电脑里已有 ComfyUI 模型的，可在「模型管家」中零空间安全复用（仅硬链接 MiniMax-H3 文件，不污染其他模型）。
+- **磁盘空间**：预留 45GB 以上空间放模型（4 个核心底座文件直省 4.8 GB）。电脑里已有 ComfyUI 模型的，可在「模型管家」中零空间安全复用（仅硬链接 MiniMax-H3 / Viggle Remake 文件，不污染其他模型）。
 - **系统内存**：物理内存不超过 32GB 的电脑，建议把 Windows 虚拟内存设为 45GB–65GB（放在固态硬盘上），界面会自动读取本机真实可用提交内存给出防爆提醒。
 - **Python**：Python 3.9 以上。没装也没关系，首次启动会自动下载免安装版 Python 3.12。
-- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64.zip` 并解压。本项目面向 **tela v0.4.7+** 开发。
+- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64.zip` 并解压。最佳兼容 **tela v0.4.23**（完整功能最低要求 **v0.4.21**；通过自动版本门禁兼容 `v0.4.7+`）。
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.3.4.zip`（或点 Code → Download ZIP）并解压。
-2. 把 `studio/` 文件夹和 `启动Tela创作中台.bat` 放进 `tela` 解压目录，与 `bin` 同级：
+1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.3.6.zip`（或点 Code → Download ZIP）并解压。
+2. 把 `studio/` 文件夹、`run_tela.py` 和 `启动Tela创作中台.bat` 放进 `tela` 解压目录，与 `bin` 同级：
 
    ```text
    D:\Tela\
@@ -48,6 +59,7 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
    ├── assets\                官方包自带
    ├── presets\               官方包自带
    ├── studio\                本仓库
+   ├── run_tela.py            本仓库
    └── 启动Tela创作中台.bat    本仓库
    ```
 
@@ -62,8 +74,8 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 - **双工作区互通与 L0–L6 防冲突门禁**：右上角一键切换**新手模式**（三步直出，与专业模式流派实时同步）与**专业模式**（01 流派与底座 → 02 素材剧本 → 03 画布与滑窗 → 04 采样防冲突），内置等宽 6 格推理流派快捷切换（LightX2V 8步 / Pika 6步 / CZX 15步 / 原生 25步 TeaCache / pi-H3 4步 DWD / 自动重置），含 L0–L6 实时防呆拦截与运行前最终参数体检弹窗。
 - **多显卡选择与 `CUDA_VISIBLE_DEVICES` 感知**：支持在「模型管家」与「设置」随时切换 CUDA 显卡，自动为 `doctor` / `render` / `quantize` 注入 `--device N`，实时同步该卡的推荐精度与显存安全线。
 - **单次整段直出 + 全系显卡按块流式安全线**：视频生成默认**整段一次直出不主动切窗**（避免无 `||` 时剧情重复），显存吃紧时自动按 6G / 8G / 10G / 12G / 16G / 24G / 32G+ 档位注入 `--vram-budget` 50 层按块流式护航（6G–12G 自动配套 `--preload-codecs off`）；右上角「设置」支持手动切换**最低保守 / 推荐安全 / 最高激进 / 自定义 GB** 显存安全线；仅当提示词明确写出 `||` 分段时才按段数精准匹配完整单窗。
-- **视频换人**：上传角色图与原动作视频，支持 AI 识别目标与新角色、5 秒试片或完整原片输出、等比居中裁剪不拉伸、并排锁帧与拖拽卷帘实时对比。
-- **视频生成**：支持文生/单图、多参（最多 9 图 + 1 视频 + 1 音频）、首尾帧（FL2VA）；提供官方标准比例 × `0.4 / 0.5 / 0.7 / 0.98 / 1.5 / 2.0 MP` 像素档位；支持 `2.5s` 等小数秒自动贴合最近 `17k+5` 帧网格及不限 60 秒的长视频 Context Window 分窗生成；专业模式支持 `v0.4.7` 的 `--crf`、`--pix-fmt`、`--cuda-graph`、`vae-video-enc/dec` 细粒度控制。
+- **视频换人与 Viggle Remake 编辑**：同时支持 **Ref2VA 经典换人**与 **Viggle Remake 6 步换人 / 视频编辑**（`--remake on`、`--pins`、`--keyframe-until`、`0.38/0.57 MP` 档位与 `0.28 MP` 引导提速），支持 AI 识别目标与新角色、5 秒试片或完整原片输出、等比居中裁剪不拉伸、并排锁帧与拖拽卷帘实时对比。
+- **视频生成**：支持文生/单图、多参（最多 9 图 + 1 视频 + 1 音频）、首尾帧（FL2VA）；提供官方标准比例 × `0.4 / 0.5 / 0.7 / 0.98 / 1.5 / 2.0 MP` 像素档位；支持 `2.5s` 等小数秒自动贴合最近 `17k+5` 帧网格及不限 60 秒的长视频 Context Window 分窗生成；专业模式支持 `v0.4.21` 的 `--ref-cache`、`attn=fp4`、无接缝羽化 `vae-video-dec=int8|int8:bf16`、`--crf`、`--pix-fmt`、`--cuda-graph` 细粒度控制。
 - **采样配方与 ComfyUI 导入**：支持手动 `--knots` Sigma 曲线编辑与可视化，并可从 ComfyUI API / 工作流 JSON 中提取高价值画质参数（自动忽略 `strength=0` 绕过节点）并永久保存。
 - **超清生图**：默认优先使用原生 **H3-Image**（6 步 PDD 直出 `4MP / 8MP / 16MP`，自动补齐 `--audio none` 与 Ostris 2D 去网格 VAE），仅本机未安装 H3-Image 时才自动向下兼容降级为视频底座出单帧；成图可一键「→ 送去换人」或「→ 送去生视频」。
 - **AI 视觉写词辅助（可选）**：点右上角「设置」填写 OpenAI 兼容接口（智谱、DeepSeek、通义、OpenAI、Ollama 等）后，按官方 MiniMax-H3 规范结合目标时长与段数生成提示词（保留原语言台词不附英文重复翻译、默认 `non_diegetic_music: N/A`）；不配置也可离线使用全部渲染功能。
@@ -74,9 +86,11 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 
 感谢社区伙伴与上游项目对 Tela Studio 的贡献与支持：
 
+- **爱鼓捣的大白（微信一群）** — 贡献多项实测稳定性与交互修复并合入 `v0.3.5`：`run_tela.py` 解决 ComfyUI 便携包 `._pth` 启动隔离、刷新页面日志 SSE 重连与智能贴底滚动、任务总耗时显示、自动 LoRA 白名单防误挂风格 LoRA、`runtime_mixed` 不兼容底模拦截及空描述换人防退回提示词加固。
+- **[@xiyunyun](https://github.com/xiyunyun)** — 贡献 Windows 上传中文/非 ASCII 文件名纯 ASCII 化修复，彻底避免 `ffprobe` 与 `tela` 路径解析报错（[PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3)）。
 - **[@aigc-unclejoel](https://github.com/aigc-unclejoel)** — 贡献完整中英文双语界面、本地化自动化测试套件及 `tools/audit_i18n.py` 翻译审计工具（[PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)）。
 - **[@jammyjaccy](https://github.com/jammyjaccy)** — 提出并详述多显卡设备选择（`--device`）与 `CUDA_VISIBLE_DEVICES` 需求建议（[Issue #1](https://github.com/panxxpan/Tela-H3-Studio/issues/1)）。
-- **[sfumato-ai/tela](https://github.com/sfumato-ai/tela)** — 提供上游原生 C++/CUDA 推理引擎，让本地流畅运行 MiniMax-H3 成为可能。
+- **[sfumato-ai/tela](https://github.com/sfumato-ai/tela)** — 提供上游原生 C++/CUDA 推理引擎，让本地流畅运行 MiniMax-H3 与 Viggle Remake 成为可能。
 
 ## 许可
 

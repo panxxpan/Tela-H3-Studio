@@ -1,4 +1,4 @@
-﻿# Tela Studio v0.3.4 全环境自适应启动引导引擎 (UTF-8 with BOM)
+﻿# Tela Studio v0.3.6 全环境自适应启动引导引擎 (UTF-8 with BOM)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -188,7 +188,13 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host (Get-StudioMessage "bootstrap.opening") -ForegroundColor Green
 $env:PYTHONPATH = $RootDir
-& $PyExe -m studio.app
+$env:TELA_ROOT_DIR = $RootDir
+$Launcher = Join-Path $RootDir "run_tela.py"
+if (Test-Path -LiteralPath $Launcher -PathType Leaf) {
+    & $PyExe $Launcher
+} else {
+    & $PyExe -c "import os, runpy, sys; r = os.environ['TELA_ROOT_DIR']; sys.path.insert(0, r); os.chdir(r); runpy.run_module('studio.app', run_name='__main__', alter_sys=True)"
+}
 if ($LASTEXITCODE -ne 0) {
     Write-Host (Get-StudioMessage "bootstrap.failed") -ForegroundColor Red
     exit 1

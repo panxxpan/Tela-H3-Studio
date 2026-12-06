@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for Tela Studio v0.3.4."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for Tela Studio v0.3.5."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ import struct
 from typing import Any
 
 # Complete verified model catalog with ModelScope priority + HF-Mirror fallback.
-# Core base stack (5 files, ~35.9 GB) is always required because tela Codecs validates
-# text_encoder + video_vae_enc + video_vae_dec + audio_vae on startup.
+# Core base stack (4 files, ~31.1 GB): video_vae_int8_convrot bundles full FP16/F32 encoder weights,
+# so video_vae_fp16 (4.8 GB) is optional as of tela v0.4.6+/v0.4.21.
 MODEL_CATALOG: list[dict[str, Any]] = [
-    # ---------- CORE BASE STACK (5 Mandatory Files) ----------
+    # ---------- CORE BASE STACK (4 Mandatory Files) ----------
     {
         "id": "qwen3vl_int8",
         "name": "Qwen3-VL 32B 多模态文本编码器 (INT8)",
@@ -30,34 +30,34 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
     },
     {
-        "id": "video_vae_fp16",
-        "name": "3D 视频编码器 VAE (FP16)",
-        "category": "vae",
-        "filename": "minimax_h3_video_vae_fp16.safetensors",
-        "alt_filenames": [],
-        "size_gb": 4.8,
-        "group": "core",
-        "badge": "必装核心",
-        "desc": "用于参考图与引导视频编码（生图与视频均必需）。",
-        "ms_repo": "Comfy-Org/MiniMax-H3",
-        "ms_path": "vae/minimax_h3_video_vae_fp16.safetensors",
-        "hf_repo": "Comfy-Org/MiniMax-H3",
-        "hf_path": "vae/minimax_h3_video_vae_fp16.safetensors",
-    },
-    {
         "id": "video_vae_int8",
-        "name": "3D 视频解码器 VAE (INT8 TileShare)",
+        "name": "3D 视频编解码器 VAE (INT8 · 无缝羽化)",
         "category": "vae",
         "filename": "minimax_h3_video_vae_int8_convrot.safetensors",
         "alt_filenames": [],
         "size_gb": 2.4,
         "group": "core",
         "badge": "必装核心",
-        "desc": "默认 TileShare 分块解码器，解码显存占用仅 ~1.2 GB。",
+        "desc": "默认 2D 像素无缝羽化解码，并内置完整 FP16/F32 编码权重（可省去 4.8 GB FP16 VAE）。",
         "ms_repo": "Comfy-Org/MiniMax-H3",
         "ms_path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
         "hf_repo": "Comfy-Org/MiniMax-H3",
         "hf_path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+    },
+    {
+        "id": "video_vae_fp16",
+        "name": "3D 视频独立编码器 VAE (FP16 · 可选)",
+        "category": "vae",
+        "filename": "minimax_h3_video_vae_fp16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 4.8,
+        "group": "optional",
+        "badge": "可选画质",
+        "desc": "可选独立 FP16 编码覆盖权重；未安装时 tela 自动复用 INT8 ConvRot 内置编码权重。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "vae/minimax_h3_video_vae_fp16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "vae/minimax_h3_video_vae_fp16.safetensors",
     },
     {
         "id": "audio_vae_fp32",
@@ -245,6 +245,41 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_repo": "Comfy-Org/MiniMax-H3",
         "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
     },
+    # ---------- VIGGLE REMAKE DIT (tela v0.4.19+, INT8 ConvRot) ----------
+    {
+        "id": "dit_viggle_remake_swap_int8",
+        "name": "Viggle Remake 6步换人底座 (INT8)",
+        "category": "diffusion_models",
+        "filename": "viggle_remake_swap_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 19.53,
+        "group": "remake",
+        "role": "remake_swap",
+        "precision": "int8",
+        "badge": "Viggle换人",
+        "desc": "官方 Viggle Remake 6 步角色替换底座（支持三视图自由换人与 --pins 关键帧锚定，需 tela v0.4.19+）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Viggle/Viggle-Remake",
+        "hf_path": "int8/viggle_remake_swap_pruned_int8_convrot.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_edit_int8",
+        "name": "Viggle Remake 6步视频编辑底座 (INT8)",
+        "category": "diffusion_models",
+        "filename": "viggle_remake_edit_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 19.53,
+        "group": "remake",
+        "role": "remake_edit",
+        "precision": "int8",
+        "badge": "Viggle编辑",
+        "desc": "官方 Viggle Remake 6 步视频编辑底座（支持 --pins 关键帧锚定去物体/改场景，需 tela v0.4.19+）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Viggle/Viggle-Remake",
+        "hf_path": "int8/viggle_remake_edit_pruned_int8_convrot.safetensors",
+    },
     # ---------- LORAS & ADAPTERS ----------
     {
         "id": "lora_pika_ref2va_6step",
@@ -367,6 +402,8 @@ H3_FILENAME_HINTS = (
     "codecopsd",
     "ostris_h3",
     "pi_h3",
+    "viggle",
+    "remake",
 )
 
 LEGAL_TELA_LORA_SUFFIXES = (
@@ -632,14 +669,13 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
 
     ids: list[str] = [
         "qwen3vl_int8",
-        "video_vae_fp16",
         "video_vae_int8",
         "audio_vae_fp32",
         "image_vae_2d",
     ]
     chosen = set(playstyles or ["swap"])
     if "all" in chosen:
-        chosen = {"swap", "image", "video"}
+        chosen = {"swap", "image", "video", "remake"}
 
     if "swap" in chosen:
         if prec == "nvfp4":
@@ -662,6 +698,10 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
         else:
             ids.append("dit_fl2va_int4")
         ids.append("lora_lightx2v_fl2va_8step")
+
+    if "remake" in chosen:
+        ids.append("dit_viggle_remake_swap_int8")
+        ids.append("dit_viggle_remake_edit_int8")
 
     # Deduplicate preserving order
     seen: set[str] = set()
@@ -690,6 +730,8 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         "ready_for_video": False,
         "ready_for_swap": False,
         "has_h3_image_dit": False,
+        "has_viggle_remake_swap": False,
+        "has_viggle_remake_edit": False,
     }
     if not models_dir or not models_dir.is_dir():
         for item in MODEL_CATALOG:
@@ -737,7 +779,9 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
             if not h.get("is_h3_family", False):
                 continue
             name_low = p.name.lower()
-            if "ref2va" in name_low or "singularity" in name_low:
+            if "viggle" in name_low or "remake" in name_low:
+                role = "remake_edit" if "edit" in name_low else "remake_swap"
+            elif "ref2va" in name_low or "singularity" in name_low:
                 role = "ref2va"
             elif "fl2va" in name_low:
                 role = "fl2va"
@@ -745,6 +789,10 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 role = "image"
             else:
                 role = "general"
+            if "runtime_mixed" in name_low and h.get("is_tela_compatible", False):
+                h = dict(h)
+                h["is_tela_compatible"] = False
+                h["reason"] = "混合 runtime 量化底模：comfy_quant 布局与 Tela 不兼容，加载会直接退出"
             rec = {
                 "filename": p.name,
                 "size_gb": round(p.stat().st_size / (1024**3), 2),
@@ -759,7 +807,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 result["incompatible_dit"].append(rec)
 
         prec_order = {"nvfp4": 0, "int4": 1, "int8": 2, "bf16": 3} if gpu_cc >= 120 else {"int4": 0, "int8": 1, "bf16": 2, "nvfp4": 9}
-        role_order = {"ref2va": 0, "fl2va": 1, "general": 2, "image": 3}
+        role_order = {"ref2va": 0, "fl2va": 1, "remake_swap": 2, "remake_edit": 3, "general": 4, "image": 5}
         result["available_dit"].sort(
             key=lambda d: (role_order.get(d["role"], 9), prec_order.get(d["precision"], 9), d["filename"].lower())
         )
@@ -844,16 +892,21 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
 
     cat_map = {c["id"]: c["installed"] for c in result["catalog"]}
     qwen_ok = len(result["available_text_encoders"]) > 0
-    vid_vae_ok = cat_map.get("video_vae_fp16", False) and cat_map.get("video_vae_int8", False)
+    # tela v0.4.6+/v0.4.21 bundles full FP16/F32 encoder inside video_vae_int8_convrot (saves 4.8 GB)
+    vid_vae_ok = cat_map.get("video_vae_int8", False)
     audio_vae_ok = cat_map.get("audio_vae_fp32", False)
     core_ready = qwen_ok and vid_vae_ok and audio_vae_ok
 
     has_any_dit = len(result["available_dit"]) > 0
-    has_ref2va_dit = any(d["role"] in ("ref2va", "general") for d in result["available_dit"])
+    has_ref2va_dit = any(d["role"] in ("ref2va", "general", "remake_swap", "remake_edit") for d in result["available_dit"])
     has_h3_image = any(d["role"] == "image" for d in result["available_dit"])
+    has_viggle_swap = any(d["role"] == "remake_swap" for d in result["available_dit"])
+    has_viggle_edit = any(d["role"] == "remake_edit" for d in result["available_dit"])
 
     result["core_ready"] = core_ready
     result["has_h3_image_dit"] = has_h3_image
+    result["has_viggle_remake_swap"] = has_viggle_swap
+    result["has_viggle_remake_edit"] = has_viggle_edit
     # tela Codecs constructor always validates video_vae + audio_vae even for stills!
     result["ready_for_image"] = core_ready and has_any_dit
     result["ready_for_video"] = core_ready and has_any_dit

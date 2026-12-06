@@ -10,7 +10,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
+import json
 from pathlib import Path
 import re
 import sys
@@ -23,6 +25,7 @@ TOP_LEVEL_FILES = (
     "README.zh-CN.md",
     "LICENSE",
     "requirements.txt",
+    "run_tela.py",
     "启动Tela创作中台.bat",
 )
 
@@ -36,9 +39,11 @@ REQUIRED_IN_ZIP = (
     "README.zh-CN.md",
     "LICENSE",
     "requirements.txt",
+    "run_tela.py",
     "启动Tela创作中台.bat",
     "studio/__init__.py",
     "studio/app.py",
+    "studio/updater.py",
     "studio/i18n.py",
     "studio/model_registry.py",
     "studio/bootstrap.ps1",
@@ -53,13 +58,25 @@ EXCLUDED_DIRS = {"__pycache__", ".git", ".pytest_cache", ".mypy_cache", "node_mo
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".pyd", ".tmp", ".log", ".bak"}
 
 
-def read_studio_version(root: Path) -> str:
+def _read_app_const(root: Path, const_name: str, default: str = "") -> str:
     app_py = root / "studio" / "app.py"
     text = app_py.read_text(encoding="utf-8")
-    m = re.search(r'^STUDIO_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    m = re.search(rf'^{re.escape(const_name)}\s*=\s*"([^"]+)"', text, re.MULTILINE)
     if not m:
-        raise RuntimeError(f"Could not find STUDIO_VERSION in {app_py}")
+        if default:
+            return default
+        raise RuntimeError(f"Could not find {const_name} in {app_py}")
     return m.group(1).strip()
+
+
+def read_studio_version(root: Path) -> str:
+    return _read_app_const(root, "STUDIO_VERSION")
+
+
+def read_tela_compat_versions(root: Path) -> tuple[str, str]:
+    min_ver = _read_app_const(root, "RECOMMENDED_TELA_VERSION", "0.4.21")
+    best_ver = _read_app_const(root, "BEST_TELA_VERSION", min_ver)
+    return min_ver, best_ver
 
 
 def collect_release_files(root: Path) -> list[tuple[Path, str]]:
@@ -131,9 +148,32 @@ def build_zip(root: Path, output_path: Path | None = None) -> Path:
                 raise RuntimeError(f"Forbidden runtime file leaked into release archive: {name}")
 
     sha256 = hashlib.sha256(out.read_bytes()).hexdigest()
-    size_kb = out.stat().st_size / 1024.0
+    size_bytes = out.stat().st_size
+    size_kb = size_bytes / 1024.0
+    min_tela, best_tela = read_tela_compat_versions(root)
+
+    # Emit companion release artifacts for Tela Studio self-updater verification
+    sums_path = out.parent / "SHA256SUMS.txt"
+    sums_path.write_text(f"{sha256}  {out.name}\n", encoding="utf-8")
+
+    manifest_path = out.parent / "update-manifest.json"
+    manifest = {
+        "schema": 1,
+        "version": version,
+        "asset_name": out.name,
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "min_tela_version": min_tela,
+        "best_tela_version": best_tela,
+        "tela_releases_url": "https://github.com/sfumato-ai/tela/releases",
+        "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     print(f"Built {out.name} (v{version}) — {len(entries)} files, {size_kb:.1f} KB")
     print(f"SHA-256: {sha256}")
+    print(f"Compatible Tela engine: min v{min_tela} / best v{best_tela}")
+    print(f"Sidecars: {sums_path.name}, {manifest_path.name}")
     for _, arc in entries:
         print(f"  + {arc}")
     return out
