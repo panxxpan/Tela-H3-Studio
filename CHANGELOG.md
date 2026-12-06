@@ -1,0 +1,63 @@
+# Changelog
+
+[简体中文](./CHANGELOG.zh-CN.md) | **English**
+
+All notable changes to **Tela Studio** are documented in this file.
+
+---
+
+## v0.3.8 (2026-12-06)
+
+- **Fixed Windows CRLF (`\r\n`) Silent Logs & Viggle Remake Live Progress**: Fixed a Windows line-ending bug in `TelaHudParser` where `\r\n` swallowed normal `tela.exe` log lines and wiped HUD rows to blank strings; added deduplicated phase/step milestone logs (`[Tela] loading / encode / step / decode / done`) into `#termBox` and `outputs/latest_debug.log`, auto-opened `#logPanel` when HUD status ticks arrive (making Viggle Remake model loading and sampling visible), and capped SSE replay to the latest 450 lines so HUD frames are never evicted on reconnect.
+- **Compact Collapsible Prompt Reuse Library (`Temp` + `Saved`)**: Added a collapsible **Prompt Reuse** panel under every prompt box (Video, Character Swap / Viggle Edit, and High-Resolution Images) with one-click fill (`Fill` or click text). Drafts and submitted/AI-written prompts auto-save in session memory (`Temp`, automatically cleared on next Tela Studio restart), while explicitly saved prompts (`+ Save Current` / `Save`) persist in `studio_prompts.json` (protected from updates and Git commits).
+- **Restored Copy Logs, De-duplicated Task Banner & Reopen Log Button**: Restored the 1-click **Copy Logs** button (`GET /api/logs/full` with clipboard fallback), eliminated the duplicate collapse buttons by changing the dismiss control to **Dismiss** (`关闭提示条`), fixed `#btnToggleLog` label sync on error auto-expand, and added a compact **Run Logs** button beside **Open Outputs** to reopen the last task's logs after dismissing the banner.
+- **Workbench Audit & Stability Fixes**: Fixed Beginner Viggle Edit `@` reference autocomplete target ID (`bSwapEditPrompt`), Pro Swap `03` summary pill (`durMode`), Pro Video `04` Sigmas step pill (`N steps (Sigmas)`), Swap `applyFixPatch()` missing `steps`, `0`/empty numeric parsing (`crf`, `seed`, `loraStr`, `startSec`), per-folder gallery retention (up to 24 recent items per tab instead of global 40 truncation), FL2VA first/last frame **Clear** buttons, full `reuseActiveStageMeta()` parameter restoration, `Escape` modal dismissal, and `I18n.sourceText()` button restoration.
+
+---
+
+## v0.3.7 (2026-12-06)
+
+- **Restored Live 24-bit TrueColor Denoising Preview HUD**: Restored the full `ansiToHtml()` 24-bit TrueColor (`38;2;R;G;B` / `48;2;R;G;B`) renderer and live `#hudStatusBar` in the log panel (fixing the `v0.3.1` regression that stripped color codes from `▀` half-block frames), set seamless `line-height: 1`, auto-opens the preview panel on render start unless manually collapsed, and replaced the backend HUD capture loop with a stateful `TelaHudParser` virtual screen buffer that handles `tela v0.4.x` in-place single-row patches (`\x1b[NA\r...\x1b[NB\r`) and full-frame redraws without wiping frames.
+- **`@` Media Reference Autocomplete & Lightbox Preview**: Typing `@` in Video, Character Swap, or Image prompts pops up a searchable thumbnail picker (`<Picture N>`, `<Video 1>`, `<Audio 1>`) with keyboard navigation (`↑↓`, `Enter`/`Tab`, `Esc`). Uploaded reference images now support 1-click full-size Lightbox inspection and a corner **Replace** pill.
+- **Horizontal Pro Pipeline Rail, Collapsible Summary Cards & Per-Tab Gallery**: Moved the Pro Mode pipeline rail into a sticky top horizontal bar for a wider preview stage, made steps `01–04` collapsible with live collapsed summary pills (model, media status, resolution/steps), auto-expands missing required cards on submit, and filters the gallery cleanly per active tab (`swap` / `video` / `image`) via safe `data-*` bindings.
+- **Concise Homepage & Dedicated Changelog**: Kept the README homepage focused on the latest 3 highlights and moved full release history into `CHANGELOG.md` / `CHANGELOG.zh-CN.md`.
+
+---
+
+## v0.3.6 (2026-12-06)
+
+- **Verified Self-Updater & 1-Click Rollback**: Added asynchronous startup update check against GitHub Releases (6-hour local cache, offline-safe, toggleable in **Settings**) with a non-intrusive top-bar pill (`↑ vX.Y.Z`). Clicking **Download, Update & Restart** downloads the release archive (with optional mirror prefix), enforces SHA-256 + path-whitelist + Zip-Slip verification, automatically backs up the previous version (keeping 3 backups for 1-click rollback), atomically applies the update via `run_tela.py` supervisor without touching `studio_config.json`, `bin/`, `presets/`, or `outputs/`, and auto-reloads on the exact same port. Automatically protects `.git/` repos and blocks updates during active tasks.
+- **Best-Compatible Tela Engine Hint**: Clickable top-bar version tag opens the Updates & Compatibility modal comparing local `bin/tela.exe` against the release's verified best-compatible Tela version (`v0.4.23`, minimum `v0.4.21` for full features).
+- **Release Sidecars**: `tools/build_release.py` now generates `SHA256SUMS.txt` and `update-manifest.json` alongside every release zip.
+
+---
+
+## v0.3.5 (2026-12-06)
+
+- **Viggle Remake 6-Step Swap & Video Editing (`tela >= 0.4.19`)**: Added 3-way swap/edit engine switcher (**Ref2VA Classic Swap** / **Viggle Swap (6-Step)** / **Viggle Video Edit**) synced across Beginner and Pro modes, with `--pins`, `--keyframe-until`, automatic `[guide, sheets]` ordering, `0.38 / 0.57 MP` ladder + `0.28 MP` guide speedup, live frame-range validation, and optional 4th **Viggle Remake** card in **Models**.
+- **DnA Reference KV Cache (`--ref-cache off | auto | dna`, `tela >= 0.4.9`)**: Stacks with Spark-H3; detects Windows `codec_gazer=false` and offers a 1-click switch from `--ref-tokens codec` to `--ref-cache auto`.
+- **Blackwell Native NVFP4 Attention (`--quant attn=fp4`, `tela >= 0.4.11`)**: Exposed RTX 50 series (`sm_120+`) NVFP4 Dense + Spark attention in Pro Video & Pro Swap with strict L0 gating.
+- **Feathered Seamless Video VAE + `int8:bf16` + 4-File Core (`tela >= 0.4.16`)**: Default feathered `vae-video-dec=int8`, opt-in `int8:bf16`, hard-block on removed `:tile` flags, and moved `minimax_h3_video_vae_fp16.safetensors` to optional (saves 4.8 GB).
+- **Windows ASCII Upload Filenames ([PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3))**: Normalizes uploaded media filenames to ASCII + 6-hex nonce to prevent `ffprobe` / `tela` failures on non-ASCII paths.
+- **Engine Version Gating & Community Stability Fixes**: Added `run_tela.py` for ComfyUI portable `python_embeded` (`._pth` isolated mode), SSE log auto-reconnect & smart scrolling, task elapsed timer, `is_accel_lora` style-LoRA guard, `runtime_mixed` checkpoint filtering, and empty-description anti-revert swap prompt hardening.
+
+---
+
+## v0.3.4 (2026-12-05)
+
+- **Full English / Simplified Chinese Bilingual UI ([PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2))**: Instant language switching in the top bar without restarting, automated localization audit (`tools/audit_i18n.py`), and bilingual test suite.
+- **Multi-GPU Device Selection ([Issue #1](https://github.com/panxxpan/Tela-H3-Studio/issues/1))**: `--device N` selection in **Models** and **Settings** with `CUDA_VISIBLE_DEVICES` awareness, aligning hardware checks, precision recommendations, and VRAM budgets to the selected GPU.
+- **Reproducible Release Packager**: Added `tools/build_release.py` and English homepage README with main UI screenshot.
+
+---
+
+## v0.3.3 (2026-12-04)
+
+- **L0–L6 Pipeline Conflict Guard & Pre-Flight Check**: Real-time diagnostics with one-click fixes and mandatory pre-flight verification before every render.
+- **Single-Pass Default & Adaptive 6 GB–32 GB+ Block Streaming**: Video generation renders in one continuous pass unless explicit `||` beats are written; added manual **Conservative / Recommended / Aggressive / Custom GB** VRAM safety lines in **Settings**.
+
+---
+
+## v0.3.1 (2026-12-05)
+
+- **Dual-Mode Workbench (Beginner + Pro)**: Unified 6-card inference presets, `tela v0.4.7` alignment, fractional duration grid (`17k+5`), real physical + commit memory OOM guard, SVG `--knots` editor, and ComfyUI JSON recipe importer.

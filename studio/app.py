@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tela Studio v0.3.6 — Visual Workbench & Production Backend for sfumato-ai/tela."""
+"""Tela Studio v0.3.8 — Visual Workbench & Production Backend for sfumato-ai/tela."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ from studio.updater import (
     validate_update_archive,
 )
 
-STUDIO_VERSION = "0.3.6"
+STUDIO_VERSION = "0.3.8"
 RECOMMENDED_TELA_VERSION = "0.4.21"
 BEST_TELA_VERSION = "0.4.23"
 _UVICORN_SERVER: Any = None
@@ -81,6 +81,7 @@ TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
 OUTPUT_DIR = ROOT_DIR / "outputs"
 CONFIG_FILE = ROOT_DIR / "studio_config.json"
 RECIPES_FILE = ROOT_DIR / "studio_recipes.json"
+PROMPTS_FILE = ROOT_DIR / "studio_prompts.json"
 
 BIN_DIR.mkdir(parents=True, exist_ok=True)
 for sub in ("images", "videos", "swaps", "uploads", "cache"):
@@ -88,9 +89,11 @@ for sub in ("images", "videos", "swaps", "uploads", "cache"):
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\].*?(?:\x07|\x1b\\)")
 HUD_UP_RE = re.compile(r"\x1b\[(\d+)A")
+HUD_DOWN_RE = re.compile(r"\x1b\[(\d+)B")
 HUD_HIDE_CURSOR = "\x1b[?25l"
 HUD_SHOW_CURSOR = "\x1b[?25h"
 HUD_EL = "\x1b[K"
+_SEG_TMP_RE = re.compile(r"_seg\d+\.mp4$", re.I)
 
 # Official 32-multiple video resolution ladder (0.38 ~ 2.0 MP, including Viggle Remake 480p & 0.57 MP)
 VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
@@ -335,6 +338,112 @@ def save_user_recipes(recipes: list[dict[str, Any]]) -> None:
     tmp = RECIPES_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(recipes, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(RECIPES_FILE)
+
+
+_SESSION_PROMPTS_LOCK = threading.Lock()
+_SESSION_PROMPTS: list[dict[str, Any]] = []
+_VALID_PROMPT_KINDS = ("video", "swap", "image")
+_MAX_SESSION_PROMPTS_PER_KIND = 20
+_MAX_SAVED_PROMPTS = 120
+
+
+def _prompt_short_title(text: str, max_len: int = 34) -> str:
+    first = " ".join((text or "").strip().splitlines()[0].split()) if (text or "").strip() else ""
+    if len(first) <= max_len:
+        return first
+    return first[: max_len - 1].rstrip() + "…"
+
+
+def load_saved_prompts() -> list[dict[str, Any]]:
+    if not PROMPTS_FILE.is_file():
+        return []
+    try:
+        data = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return [
+                p
+                for p in data
+                if isinstance(p, dict)
+                and p.get("id")
+                and p.get("kind") in _VALID_PROMPT_KINDS
+                and isinstance(p.get("text"), str)
+                and p["text"].strip()
+            ]
+    except Exception:
+        pass
+    return []
+
+
+def save_saved_prompts(items: list[dict[str, Any]]) -> None:
+    tmp = PROMPTS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(items[:_MAX_SAVED_PROMPTS], ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(PROMPTS_FILE)
+
+
+def record_session_prompt(kind: str, text: str) -> dict[str, Any] | None:
+    k = (kind or "").strip().lower()
+    cleaned = (text or "").strip()
+    if k not in _VALID_PROMPT_KINDS or len(cleaned) < 2:
+        return None
+    now_str = datetime.datetime.now().strftime("%H:%M:%S")
+    now_ts = time.monotonic()
+    with _SESSION_PROMPTS_LOCK:
+        # Deduplicate identical prompt for the same kind (bump to top)
+        for idx, item in enumerate(_SESSION_PROMPTS):
+            if item["kind"] == k and item["text"] == cleaned:
+                item["time_str"] = now_str
+                item["_ts"] = now_ts
+                _SESSION_PROMPTS.insert(0, _SESSION_PROMPTS.pop(idx))
+                return {key: val for key, val in item.items() if not key.startswith("_")}
+        # If the newest entry for the same kind was typed <45s ago and one is a direct edit/prefix of the other, update in-place
+        for idx, item in enumerate(_SESSION_PROMPTS):
+            if item["kind"] == k:
+                prev = item["text"]
+                if (now_ts - float(item.get("_ts") or 0.0)) < 45.0 and (
+                    cleaned.startswith(prev) or prev.startswith(cleaned)
+                ):
+                    item["text"] = cleaned
+                    item["title"] = _prompt_short_title(cleaned)
+                    item["time_str"] = now_str
+                    item["_ts"] = now_ts
+                    _SESSION_PROMPTS.insert(0, _SESSION_PROMPTS.pop(idx))
+                    return {key: val for key, val in item.items() if not key.startswith("_")}
+                break
+        entry: dict[str, Any] = {
+            "id": f"tmp_{uuid.uuid4().hex[:10]}",
+            "kind": k,
+            "title": _prompt_short_title(cleaned),
+            "text": cleaned,
+            "time_str": now_str,
+            "_ts": now_ts,
+        }
+        _SESSION_PROMPTS.insert(0, entry)
+        # Trim per kind
+        kept: list[dict[str, Any]] = []
+        counts: dict[str, int] = {}
+        for item in _SESSION_PROMPTS:
+            ik = item["kind"]
+            counts[ik] = counts.get(ik, 0) + 1
+            if counts[ik] <= _MAX_SESSION_PROMPTS_PER_KIND:
+                kept.append(item)
+        _SESSION_PROMPTS[:] = kept
+        return {key: val for key, val in entry.items() if not key.startswith("_")}
+
+
+def list_prompts_payload(kind: str = "") -> dict[str, list[dict[str, Any]]]:
+    want = (kind or "").strip().lower()
+    with _SESSION_PROMPTS_LOCK:
+        temps = [
+            {k: v for k, v in item.items() if not k.startswith("_")}
+            for item in _SESSION_PROMPTS
+            if not want or item["kind"] == want
+        ]
+    saved = [
+        item
+        for item in load_saved_prompts()
+        if not want or item["kind"] == want
+    ]
+    return {"temp": temps, "saved": saved}
 
 
 def refresh_windows_path() -> None:
@@ -1047,6 +1156,214 @@ def fmt_elapsed(sec: float) -> str:
     return f"{m} 分 {s:02d} 秒"
 
 
+class TelaHudParser:
+    """Stateful virtual-screen ANSI HUD parser for sfumato-ai/tela `--preview on`.
+
+    Handles full-frame redraws (`\\x1b[NA\\r` + N lines), in-place single-row patches
+    (`\\x1b[NA\\r<row>\\x1b[NB\\r` emitted by tela v0.4.x preview.cpp), Windows CRLF
+    (`\\r\\n`) vs Unix LF (`\\n`) line endings, cursor hide/show delimiters
+    (`\\x1b[?25l` / `\\x1b[?25h`), and pre-HUD single-line status updates (`\\r...\\x1b[K`),
+    without swallowing normal log lines or wiping HUD rows.
+    """
+
+    def __init__(
+        self,
+        on_hud: Any,
+        on_status: Any,
+        on_log: Any,
+        *,
+        emit_interval: float = 0.08,
+    ) -> None:
+        self.on_hud = on_hud
+        self.on_status = on_status
+        self.on_log = on_log
+        self.emit_interval = emit_interval
+        self.in_hud = False
+        self.rows: list[str] = []
+        self.cursor = 0
+        self.buf = ""
+        self.last_emit = 0.0
+        self._dirty = False
+        self._cr_wrote_row = False
+        self._pending_cr_log = ""
+
+    def _write_row(self, row: str, *, advance: bool) -> None:
+        if self.cursor < 0:
+            self.cursor = 0
+        while len(self.rows) < self.cursor:
+            self.rows.append("")
+        if self.cursor < len(self.rows):
+            self.rows[self.cursor] = row
+        else:
+            self.rows.append(row)
+        if advance:
+            self.cursor += 1
+        self._dirty = True
+
+    def _maybe_emit(self, *, force: bool = False) -> None:
+        if not self._dirty or not self.rows:
+            return
+        now = time.monotonic()
+        if force or self.cursor >= len(self.rows) or (now - self.last_emit) >= self.emit_interval:
+            self.on_hud(list(self.rows))
+            self.last_emit = now
+            self._dirty = False
+
+    def _enter_hud(self) -> None:
+        self.in_hud = True
+        self.rows = []
+        self.cursor = 0
+        self._dirty = False
+        self._cr_wrote_row = False
+        self._pending_cr_log = ""
+        self.on_status("")
+
+    def _exit_hud(self) -> None:
+        self._maybe_emit(force=True)
+        self.in_hud = False
+        self._cr_wrote_row = False
+        self.on_status("")
+
+    def feed_char(self, ch: str) -> None:
+        if ch == "\n":
+            line = self.buf
+            self.buf = ""
+            pending_log = self._pending_cr_log
+            self._pending_cr_log = ""
+            cr_wrote = self._cr_wrote_row
+            self._cr_wrote_row = False
+
+            if HUD_HIDE_CURSOR in line:
+                self._enter_hud()
+                line = line.replace(HUD_HIDE_CURSOR, "")
+                cr_wrote = False
+            m_up = HUD_UP_RE.search(line)
+            if m_up:
+                if not self.in_hud:
+                    self.in_hud = True
+                    self.on_status("")
+                self.cursor = max(0, self.cursor - int(m_up.group(1)))
+                line = HUD_UP_RE.sub("", line).lstrip("\r")
+                cr_wrote = False
+                if not line:
+                    return
+            has_show = HUD_SHOW_CURSOR in line
+            if has_show:
+                line = line.replace(HUD_SHOW_CURSOR, "")
+            if self.in_hud:
+                row = line.replace(HUD_EL, "").rstrip("\r")
+                if cr_wrote and not row:
+                    # Windows CRLF (`<row>\r\n`): `\r` already wrote this row; `\n` only advances cursor
+                    self.cursor += 1
+                elif row or not has_show:
+                    self._write_row(row, advance=True)
+                self._maybe_emit(force=has_show)
+            else:
+                if not line and pending_log:
+                    line = pending_log
+                clean_chunk = line.replace(HUD_EL, "").rstrip("\r")
+                if clean_chunk.strip():
+                    self.on_log(clean_chunk, preserve_ansi=True)
+            if has_show:
+                self._exit_hud()
+            return
+
+        if ch == "\r":
+            seg = self.buf
+            self.buf = ""
+            self._cr_wrote_row = False
+            self._pending_cr_log = ""
+            if HUD_HIDE_CURSOR in seg:
+                self._enter_hud()
+                seg = seg.replace(HUD_HIDE_CURSOR, "")
+            has_show = HUD_SHOW_CURSOR in seg
+            if has_show:
+                seg = seg.replace(HUD_SHOW_CURSOR, "")
+
+            # In-place single-row patch: \x1b[NA\r<content>\x1b[NB\r
+            m_up = HUD_UP_RE.search(seg)
+            m_down = HUD_DOWN_RE.search(seg)
+            if m_up and not m_down:
+                if not self.in_hud:
+                    self.in_hud = True
+                    self.on_status("")
+                self.cursor = max(0, self.cursor - int(m_up.group(1)))
+                rest = HUD_UP_RE.sub("", seg).replace(HUD_EL, "")
+                if rest:
+                    self._write_row(rest, advance=False)
+                    self._cr_wrote_row = True
+                    self._maybe_emit(force=True)
+            elif m_down and self.in_hud:
+                if m_up:
+                    self.cursor = max(0, self.cursor - int(m_up.group(1)))
+                    seg = HUD_UP_RE.sub("", seg)
+                    m_down = HUD_DOWN_RE.search(seg)
+                before = seg[: m_down.start()] if m_down else seg
+                row = before.replace(HUD_EL, "")
+                if row:
+                    self._write_row(row, advance=False)
+                if m_down:
+                    self.cursor = min(len(self.rows), self.cursor + int(m_down.group(1)))
+                self._maybe_emit(force=True)
+            elif self.in_hud:
+                has_el = HUD_EL in seg
+                row = seg.replace(HUD_EL, "")
+                if row or has_el:
+                    self._write_row(row, advance=False)
+                    self._cr_wrote_row = True
+                    self._maybe_emit(force=False)
+            elif HUD_EL in seg:
+                status_txt = seg.replace(HUD_EL, "")
+                self.on_status(status_txt if status_txt.strip() else "")
+            elif seg.strip():
+                # Defer non-HUD text before `\r`: if followed by `\n` (Windows CRLF), emit as normal log
+                self._pending_cr_log = seg
+
+            if has_show:
+                self._exit_hud()
+            return
+
+        # Any regular character cancels a pending CRLF continuation
+        self._cr_wrote_row = False
+        self._pending_cr_log = ""
+        self.buf += ch
+        if self.buf.endswith(HUD_HIDE_CURSOR):
+            self.buf = self.buf[: -len(HUD_HIDE_CURSOR)]
+            self._enter_hud()
+        elif self.buf.endswith(HUD_SHOW_CURSOR):
+            prefix = self.buf[: -len(HUD_SHOW_CURSOR)].replace(HUD_EL, "")
+            self.buf = ""
+            if self.in_hud and prefix:
+                self._write_row(prefix, advance=True)
+            self._exit_hud()
+        elif not self.in_hud and self.buf.endswith(HUD_EL):
+            status_txt = self.buf[: -len(HUD_EL)]
+            self.on_status(status_txt if status_txt.strip() else "")
+            self.buf = ""
+
+    def feed(self, text: str) -> None:
+        for ch in text:
+            self.feed_char(ch)
+
+    def flush(self) -> None:
+        rem = self.buf or self._pending_cr_log
+        self.buf = ""
+        self._pending_cr_log = ""
+        self._cr_wrote_row = False
+        if rem.strip():
+            if self.in_hud:
+                self._write_row(rem.replace(HUD_EL, ""), advance=True)
+            else:
+                self.on_log(rem.replace(HUD_EL, ""), preserve_ansi=True)
+        self._maybe_emit(force=True)
+
+
+_HUD_MILESTONE_RE = re.compile(
+    r"\b(step\s+\d+/\d+|done\s+\d+/\d+|encode|decode|calibrate|loading)\b",
+    re.IGNORECASE,
+)
+
+
 class TaskManager:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -1063,12 +1380,25 @@ class TaskManager:
         self.history: deque[str] = deque(maxlen=2000)
         self.hud_lines: list[str] = []
         self.hud_status: str = ""
+        self._last_hud_milestone: str = ""
         self.subscribers: list[queue.Queue[dict[str, Any]]] = []
         # ---- Serial task queue & persisted history ----
         self.queue: list[dict[str, Any]] = []
         self.active: dict[str, Any] | None = None
         self.history_lock = threading.Lock()
         self._worker_started = False
+
+    def _record_hud_milestone(self, plain: str) -> None:
+        cleaned = " ".join((plain or "").split())
+        if not cleaned:
+            return
+        m = _HUD_MILESTONE_RE.search(cleaned)
+        if not m:
+            return
+        key = m.group(1).lower()
+        if key != self._last_hud_milestone:
+            self._last_hud_milestone = key
+            self.log(f"[Tela] {cleaned[:160]}")
 
     def _broadcast(self, payload: dict[str, Any]) -> None:
         for q in list(self.subscribers):
@@ -1085,8 +1415,9 @@ class TaskManager:
         self.hud_lines = list(lines)
         for raw_ln in lines:
             plain = ANSI_RE.sub("", raw_ln).replace("▀", "").strip()
-            if plain and any(k in plain for k in ("step ", "encode", "decode", "calibrate", "done ", "loading")):
+            if plain and _HUD_MILESTONE_RE.search(plain):
                 self.progress_text = plain[:140]
+                self._record_hud_milestone(plain)
                 break
         self._broadcast({"hud_lines": self.hud_lines})
 
@@ -1095,6 +1426,7 @@ class TaskManager:
         plain = ANSI_RE.sub("", raw_line).strip()
         if plain:
             self.progress_text = plain[:140]
+            self._record_hud_milestone(plain)
         self._broadcast({"hud_status": self.hud_status})
 
     def log(self, msg: str, is_progress_cr: bool = False, preserve_ansi: bool = False) -> None:
@@ -1211,6 +1543,7 @@ class TaskManager:
                 self.history.clear()
                 self.hud_lines = []
                 self.hud_status = ""
+                self._last_hud_milestone = ""
                 self._broadcast({"clear_hud": True})
             try:
                 DEBUG_LOG_FILE.write_text(
@@ -1508,106 +1841,26 @@ class TaskManager:
 
         buf = ""
         last_cr_emit = 0.0
-        in_hud = False
-        hud_rows: list[str] = []
-        hud_expected_rows = 0
-        last_hud_emit = 0.0
+        hud_parser = (
+            TelaHudParser(
+                on_hud=self.update_hud,
+                on_status=self.update_hud_status,
+                on_log=self.log,
+            )
+            if capture_tela_hud
+            else None
+        )
         while True:
             ch = stream.read(1)
             if not ch:
-                if hud_rows:
-                    self.update_hud(hud_rows)
-                    hud_rows = []
-                if buf.strip():
-                    self.log(buf, preserve_ansi=capture_tela_hud)
+                if hud_parser is not None:
+                    hud_parser.flush()
+                elif buf.strip():
+                    self.log(buf, preserve_ansi=False)
                 break
 
-            if capture_tela_hud:
-                if ch == "\n":
-                    line = buf
-                    buf = ""
-                    if HUD_HIDE_CURSOR in line:
-                        in_hud = True
-                        hud_rows = []
-                        hud_expected_rows = 0
-                        self.update_hud_status("")
-                        line = line.replace(HUD_HIDE_CURSOR, "")
-                    m_up = HUD_UP_RE.search(line)
-                    if m_up:
-                        if hud_rows:
-                            self.update_hud(hud_rows)
-                        in_hud = True
-                        hud_expected_rows = int(m_up.group(1))
-                        hud_rows = []
-                        line = HUD_UP_RE.sub("", line).lstrip("\r")
-                        if not line:
-                            continue
-                    has_show = HUD_SHOW_CURSOR in line
-                    if has_show:
-                        line = line.replace(HUD_SHOW_CURSOR, "")
-
-                    if in_hud and (HUD_EL in line or "▀" in line):
-                        row = line.replace(HUD_EL, "").rstrip("\r")
-                        hud_rows.append(row)
-                        now = time.monotonic()
-                        if hud_expected_rows > 0:
-                            if len(hud_rows) >= hud_expected_rows:
-                                self.update_hud(hud_rows)
-                                last_hud_emit = now
-                        elif now - last_hud_emit >= 0.08:
-                            self.update_hud(hud_rows)
-                            last_hud_emit = now
-                    else:
-                        if in_hud:
-                            if hud_rows:
-                                self.update_hud(hud_rows)
-                            in_hud = False
-                        clean_chunk = line.replace(HUD_EL, "")
-                        if clean_chunk.strip():
-                            self.log(clean_chunk, preserve_ansi=True)
-
-                    if has_show:
-                        if hud_rows:
-                            self.update_hud(hud_rows)
-                        in_hud = False
-                        self.update_hud_status("")
-                elif ch == "\r":
-                    m_up = HUD_UP_RE.search(buf)
-                    if m_up:
-                        if hud_rows:
-                            self.update_hud(hud_rows)
-                        in_hud = True
-                        hud_expected_rows = int(m_up.group(1))
-                        hud_rows = []
-                        buf = ""
-                    elif HUD_SHOW_CURSOR in buf:
-                        if hud_rows:
-                            self.update_hud(hud_rows)
-                        in_hud = False
-                        self.update_hud_status("")
-                        buf = ""
-                    elif not in_hud and HUD_EL in buf:
-                        status_txt = buf.replace(HUD_EL, "")
-                        self.update_hud_status(status_txt if status_txt.strip() else "")
-                        buf = ""
-                else:
-                    buf += ch
-                    if buf.endswith(HUD_HIDE_CURSOR):
-                        in_hud = True
-                        hud_rows = []
-                        hud_expected_rows = 0
-                        self.update_hud_status("")
-                        buf = buf[: -len(HUD_HIDE_CURSOR)]
-                    elif buf.endswith(HUD_SHOW_CURSOR):
-                        if hud_rows:
-                            self.update_hud(hud_rows)
-                        in_hud = False
-                        self.update_hud_status("")
-                        buf = buf[: -len(HUD_SHOW_CURSOR)]
-                    elif not in_hud and buf.endswith(HUD_EL):
-                        status_txt = buf[: -len(HUD_EL)]
-                        self.update_hud_status(status_txt if status_txt.strip() else "")
-                        buf = ""
+            if hud_parser is not None:
+                hud_parser.feed_char(ch)
             else:
                 if ch == "\n":
                     if buf.strip():
@@ -4786,6 +5039,12 @@ class SaveRecipeReq(BaseModel):
     params: dict[str, Any]
 
 
+class PromptItemReq(BaseModel):
+    kind: str = "video"  # video | swap | image
+    text: str = ""
+    title: str = ""
+
+
 class ImageGenReq(BaseModel):
     checkpoint: str = "auto"
     lora: str = "none"
@@ -5167,7 +5426,8 @@ def api_logs_full() -> dict[str, Any]:
 @app.get("/api/logs/stream")
 async def api_logs_stream() -> StreamingResponse:
     q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=500)
-    for old_line in list(TASKS.history):
+    # Replay only the latest 450 log lines so live HUD frames/status are never evicted by queue.Full
+    for old_line in list(TASKS.history)[-450:]:
         try:
             q.put_nowait({"line": old_line})
         except queue.Full:
@@ -5198,6 +5458,62 @@ async def api_logs_stream() -> StreamingResponse:
                 TASKS.subscribers.remove(q)
 
     return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+@app.get("/api/prompts")
+def api_list_prompts(kind: str = "") -> dict[str, Any]:
+    return list_prompts_payload(kind)
+
+
+@app.post("/api/prompts/temp")
+def api_record_temp_prompt(req: PromptItemReq) -> dict[str, Any]:
+    item = record_session_prompt(req.kind, req.text)
+    payload = list_prompts_payload()
+    return {"ok": True, "item": item, **payload}
+
+
+@app.delete("/api/prompts/temp/{prompt_id}")
+def api_delete_temp_prompt(prompt_id: str) -> dict[str, Any]:
+    with _SESSION_PROMPTS_LOCK:
+        _SESSION_PROMPTS[:] = [p for p in _SESSION_PROMPTS if p.get("id") != prompt_id]
+    return {"ok": True, **list_prompts_payload()}
+
+
+@app.post("/api/prompts/saved")
+def api_save_prompt(req: PromptItemReq) -> dict[str, Any]:
+    kind = (req.kind or "").strip().lower()
+    text = (req.text or "").strip()
+    if kind not in _VALID_PROMPT_KINDS:
+        raise HTTPException(status_code=400, detail="无效的提示词类型")
+    if not text:
+        raise HTTPException(status_code=400, detail="请先输入提示词内容")
+    saved = load_saved_prompts()
+    now_str = datetime.datetime.now().strftime("%m-%d %H:%M")
+    existing = next((p for p in saved if p["kind"] == kind and p["text"] == text), None)
+    if existing:
+        if req.title.strip():
+            existing["title"] = req.title.strip()[:48]
+        existing["saved_at"] = now_str
+        saved = [existing] + [p for p in saved if p["id"] != existing["id"]]
+        entry = existing
+    else:
+        entry = {
+            "id": f"prm_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}",
+            "kind": kind,
+            "title": (req.title or "").strip()[:48] or _prompt_short_title(text),
+            "text": text,
+            "saved_at": now_str,
+        }
+        saved.insert(0, entry)
+    save_saved_prompts(saved)
+    return {"ok": True, "item": entry, **list_prompts_payload()}
+
+
+@app.delete("/api/prompts/saved/{prompt_id}")
+def api_delete_saved_prompt(prompt_id: str) -> dict[str, Any]:
+    saved = [p for p in load_saved_prompts() if p.get("id") != prompt_id]
+    save_saved_prompts(saved)
+    return {"ok": True, **list_prompts_payload()}
 
 
 @app.get("/api/recipes")
@@ -6291,16 +6607,21 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
 
 
 @app.get("/api/gallery")
-def api_gallery() -> dict[str, Any]:
+def api_gallery(kind: str = "") -> dict[str, Any]:
+    want = (kind or "").strip().lower()
+    per_kind_limit = 40 if want in ("swap", "video", "image") else 24
     items: list[dict[str, Any]] = []
-    for folder, kind in (("swaps", "swap"), ("videos", "video"), ("images", "image")):
+    for folder, item_kind in (("swaps", "swap"), ("videos", "video"), ("images", "image")):
+        if want in ("swap", "video", "image") and item_kind != want:
+            continue
         d = OUTPUT_DIR / folder
         if not d.is_dir():
             continue
+        folder_items: list[dict[str, Any]] = []
         for p in d.rglob("*"):
             if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".webp", ".mp4"):
                 continue
-            if p.name.endswith("_orig_ref.mp4"):
+            if p.name.endswith("_orig_ref.mp4") or _SEG_TMP_RE.search(p.name):
                 continue
             sub = "" if p.parent == d else p.parent.relative_to(d).as_posix() + "/"
             orig_pair = p.parent / f"{p.stem}_orig_ref.mp4"
@@ -6311,8 +6632,8 @@ def api_gallery() -> dict[str, Any]:
                     meta_obj = json.loads(meta_file.read_text(encoding="utf-8"))
                 except Exception:
                     meta_obj = {}
-            items.append({
-                "kind": kind,
+            folder_items.append({
+                "kind": item_kind,
                 "name": p.name,
                 "rel": f"{sub}{p.name}",
                 "path": str(p),
@@ -6323,8 +6644,10 @@ def api_gallery() -> dict[str, Any]:
                 "size_mb": round(p.stat().st_size / (1024**2), 2),
                 "meta": meta_obj,
             })
+        folder_items.sort(key=lambda x: x["mtime"], reverse=True)
+        items.extend(folder_items[:per_kind_limit])
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    return {"items": items[:40]}
+    return {"items": items}
 
 
 @app.post("/api/gallery/delete")
@@ -7178,7 +7501,7 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         TASKS.log(f"执行超清生图 ({size}, 命中默认原生 H3-Image 底座: {final_ckpt}, 参考图={len(refs)}) ...")
     else:
         TASKS.log(f"执行超清生图 ({size}, 未检测到 H3-Image 底座，已自动降级使用视频底座出单帧: {final_ckpt}, 参考图={len(refs)}) ...")
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"生图失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
@@ -7278,7 +7601,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         TASKS.log(f"▶ 启用长视频 Context Window 分窗渲染 (窗口={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
 
     TASKS.log(f"执行视频渲染 (子模式={submode}, 底座={effective_ckpt}, 尺寸={target_size}, 目标={req.seconds:g}秒 → 对齐 {frames}帧/{frames/24.0:.2f}秒) ...")
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"视频生成失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
@@ -7437,8 +7760,9 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     if eff["use_window"]:
         TASKS.log(f"▶ 启用长视频分窗换人 (时长={clip_dur:.1f}s, 窗口={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
 
-    TASKS.log(f"第 2/2 步：启动 Tela 角色替换 ({target_size}, 片段={clip_dur:.1f}s) ...")
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "NO_COLOR": ""}, capture_tela_hud=True)
+    eng_tag = "Viggle 视频编辑" if is_viggle_edit else ("Viggle 换人" if (req.swap_engine or "").strip().lower() == "viggle_swap" else "Tela 角色替换")
+    TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
+    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"换人渲染失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
@@ -7468,6 +7792,7 @@ def api_gen_image(req: ImageGenReq) -> dict[str, Any]:
     cfg = load_config()
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先配置模型目录")
+    record_session_prompt("image", req.prompt)
     doc = run_tela_doctor(cfg["models_dir"])
     task_id = TASKS.enqueue(
         "generate", "生成超清图像", _worker_gen_image, req, cfg, doc,
@@ -7481,6 +7806,7 @@ def api_gen_video(req: VideoGenReq) -> dict[str, Any]:
     cfg = load_config()
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先配置模型目录")
+    record_session_prompt("video", req.prompt)
     doc = run_tela_doctor(cfg["models_dir"])
     frames = seconds_to_h3_frames(req.seconds)
     task_id = TASKS.enqueue(
@@ -7495,6 +7821,8 @@ def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
     cfg = load_config()
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先配置模型目录")
+    if (req.custom_prompt or "").strip():
+        record_session_prompt("swap", req.custom_prompt)
     doc = run_tela_doctor(cfg["models_dir"])
     eng = (req.swap_engine or "ref2va").strip().lower()
     prefix = "Viggle 视频编辑" if eng == "viggle_edit" else ("Viggle 换人" if eng == "viggle_swap" else "视频换人")

@@ -1,14 +1,14 @@
-# Tela Studio v0.3.6
+# Tela Studio v0.3.8
 
 [![Language: English | 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#language-support--多语言支持)
-[![Release: v0.3.6](https://img.shields.io/badge/Release-v0.3.6-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Release: v0.3.8](https://img.shields.io/badge/Release-v0.3.8-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
 [![Engine: tela v0.4.23](https://img.shields.io/badge/Best%20Engine-tela%20v0.4.23-10B981)](https://github.com/sfumato-ai/tela/releases)
 
-**English** | [简体中文](./README.zh-CN.md)
+**English** | [简体中文](./README.zh-CN.md) | [Changelog](./CHANGELOG.md)
 
 Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). `tela` is a native C++/CUDA CLI engine for running MiniMax-H3 (Ref2VA, FL2VA, H3-Image) and Viggle Remake models locally. Tela Studio wraps it in a clean desktop UI with dedicated **Beginner Mode** and **Pro Mode** workspaces, full **English / Simplified Chinese** switching, and **Multi-GPU** selection.
 
-![Tela Studio v0.3.6 Main Interface](./docs/screenshots/tela-studio-main.png)
+![Tela Studio v0.3.8 Main Interface](./docs/screenshots/tela-studio-main.png)
 
 > This repository contains only the interface layer (`studio/`, `启动Tela创作中台.bat`, localization assets, and tools). The `tela` engine, CUDA runtime libraries, and model weights are not bundled. This project is independent and not affiliated with Sfumato AI.
 
@@ -23,21 +23,13 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
 - See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
 
-## What's New in v0.3.6
+## What's New in v0.3.8
 
-- **Built-In Verified Auto-Updater & 1-Click Rollback**: Checks GitHub Releases asynchronously on startup (6-hour cache, offline-safe, toggleable in **Settings**) and shows a non-intrusive top-bar pill when a new version is available. Clicking **Download, Update & Restart** automatically downloads the official release zip (with optional GitHub mirror prefix for slow connections), enforces **SHA-256 + path-whitelist + Zip-Slip verification**, backs up the current installation (keeping the 3 most recent backups for 1-click rollback), atomically applies the update via the `run_tela.py` supervisor without touching `studio_config.json`, `bin/`, `presets/`, or `outputs/`, and auto-reloads the browser on the exact same port. Automatically protects `.git/` clones and blocks updates while any task is running.
-- **Best-Compatible Tela Engine Hint**: Click the top-bar version tag anytime to inspect local `bin/tela.exe` compatibility against the release's verified **best-compatible Tela version (`v0.4.23`, minimum `v0.4.21` for full features)**, with direct links to official `sfumato-ai/tela` releases.
-- **Companion Release Artifacts**: `tools/build_release.py` now emits `SHA256SUMS.txt` and `update-manifest.json` alongside every release archive for verifiable updates and cross-version engine compatibility metadata.
+- **Fixed Windows CRLF Silent Logs & Viggle Remake Live Progress**: Fixed a Windows `\r\n` bug in `TelaHudParser` that swallowed `tela.exe` output and blanked HUD rows, added deduplicated `[Tela]` phase/step milestone logs for Viggle Remake & H3 renders, and capped SSE replay so HUD frames are never dropped.
+- **Compact Collapsible Prompt Reuse (`Temp` + `Saved`)**: Added a collapsible **Prompt Reuse** list under every prompt box with 1-click fill. Unsaved prompts auto-save in session memory and clear automatically on next restart; explicitly saved prompts persist safely in `studio_prompts.json`.
+- **Restored Copy Logs, Clean Task Banner & Full Workbench Fixes**: Restored 1-click **Copy Logs**, replaced the duplicate collapse button with **Dismiss** plus a **Run Logs** reopen button beside **Open Outputs**, fixed Beginner Viggle Edit `@` autocomplete, per-tab gallery retention (24/tab), FL2VA clear buttons, and full gallery parameter reuse.
 
-### Included from v0.3.5 (Full `tela v0.4.21–v0.4.23` Alignment)
-
-- **Viggle Remake 6-Step Character Swap & Video Editing (`tela >= 0.4.19`)**: Added a 3-way swap/edit engine switcher (**Ref2VA Classic Swap** / **Viggle Swap (6-Step)** / **Viggle Video Edit**) synced across Beginner and Pro modes, with `--pins` keyframe anchoring, `--keyframe-until` release control, automatic `[guide, sheets]` reference ordering, `0.38 / 0.57 MP` ladder + `0.28 MP` guide acceleration (`−27.5%` wall time), live frame-range validation, and an optional 4th **Viggle Remake** bundle card in **Models**.
-- **DnA Reference KV Cache (`--ref-cache off | auto | dna`, `tela >= 0.4.9`)**: Stacks with Spark-H3 for up to `1.45×` faster reference-heavy renders; detects Windows `codec_gazer=false` and guides users from `--ref-tokens codec` to `--ref-cache auto` with a one-click fix.
-- **Blackwell Native NVFP4 Attention (`--quant attn=fp4`, `tela >= 0.4.11`)**: Exposed RTX 50 series (`sm_120+`) micro-scaled NVFP4 Dense + Spark attention in Pro Video & Pro Swap (`~1.13–1.21×` faster, `0 MiB` extra VRAM) with strict L0 architecture and engine-version gating.
-- **Feathered Seamless Video VAE + `int8:bf16` + 4.8 GB Smaller Core (`tela >= 0.4.16`)**: Adopted 32 px pixel-feathered INT8 decode as default, added opt-in `vae-video-dec=int8:bf16`, hard-blocked removed `:tile` Voronoi TileShare flags, and moved `minimax_h3_video_vae_fp16.safetensors` to optional (core bundle drops from 5 to 4 files).
-- **Windows ASCII Upload Filename Fix** ([PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3)): Normalizes uploaded media filenames to ASCII with a 6-hex nonce to prevent `ffprobe` and `tela` failures on Chinese / non-ASCII paths while preserving original display names.
-- **Engine Version Gating & Upgrade Banner**: Parses `tela --version` capabilities (`ref_cache`, `attn_fp4`, `vae_bf16`, `viggle_remake`), blocks incompatible flags on older `tela` builds with one-click fallback fixes, and surfaces a non-intrusive upgrade banner in **Models**.
-- **Stability & UX Fixes (Community Contributions)**: Added `run_tela.py` launcher to fix `ModuleNotFoundError` under ComfyUI portable `python_embeded` (`._pth` isolated mode), SSE live-log auto-reconnect after page refresh + smart stick-to-bottom log scrolling + empty log bar hiding, task total elapsed timer, `is_accel_lora` guard preventing `auto` from attaching style LoRAs, `runtime_mixed` checkpoint incompatibility filtering, and stronger anti-revert swap prompts when character description is left blank.
+> Full release history (including `v0.3.7` TrueColor Preview HUD & `@` autocomplete, `v0.3.6` verified auto-updater, and `v0.3.5` Viggle Remake): see **[CHANGELOG.md](./CHANGELOG.md)** ([中文更新日志](./CHANGELOG.zh-CN.md)).
 
 ## Requirements
 
@@ -50,7 +42,7 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.3.6.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. Download `Tela-H3-Studio-v0.3.8.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
 2. Copy `studio/`, `run_tela.py`, and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text
@@ -85,7 +77,7 @@ Generated outputs are saved under `outputs/` alongside `.meta.json` parameter sn
 
 Thank you to the community members and upstream authors who helped shape Tela Studio:
 
-- **爱鼓捣的大白（微信一群）** — Contributed key real-world stability and UX fixes adopted in `v0.3.5`: `run_tela.py` ComfyUI `python_embeded` (`._pth`) launcher fix, SSE log auto-reconnect & smart scrolling, task elapsed timer, `is_accel_lora` style-LoRA guard, `runtime_mixed` checkpoint filtering, and empty-description swap prompt hardening.
+- **爱鼓捣的大白（微信一群）** — Contributed real-world stability and UX improvements adopted in `v0.3.5` and `v0.3.7`: `run_tela.py` ComfyUI `python_embeded` (`._pth`) fix, SSE log auto-reconnect & smart scrolling, elapsed timer, `is_accel_lora` & `runtime_mixed` guards, empty-description swap prompt hardening, horizontal Pro pipeline rail, `@` reference autocomplete, Lightbox preview, and per-tab gallery filtering.
 - **[@xiyunyun](https://github.com/xiyunyun)** — Fixed Windows `ffprobe` / `tela` path issues with non-ASCII / Chinese uploaded filenames ([PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3)).
 - **[@aigc-unclejoel](https://github.com/aigc-unclejoel)** — Contributed the full Simplified Chinese / English bilingual UI, automated localization tests, and `tools/audit_i18n.py` ([PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)).
 - **[@jammyjaccy](https://github.com/jammyjaccy)** — Proposed and detailed the multi-GPU device selection (`--device`) and `CUDA_VISIBLE_DEVICES` workflow ([Issue #1](https://github.com/panxxpan/Tela-H3-Studio/issues/1)).

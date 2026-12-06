@@ -41,6 +41,8 @@ MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024  # 64 MB zip-bomb ceiling
 ALLOWED_TOP_FILES: frozenset[str] = frozenset({
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
     "LICENSE",
     "requirements.txt",
     "run_tela.py",
@@ -80,6 +82,7 @@ FORBIDDEN_DIR_PREFIXES: tuple[str, ...] = (
 FORBIDDEN_TOP_FILES: frozenset[str] = frozenset({
     "studio_config.json",
     "studio_recipes.json",
+    "studio_prompts.json",
 })
 
 EXCLUDED_SUFFIXES: frozenset[str] = frozenset({

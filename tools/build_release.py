@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 TOP_LEVEL_FILES = (
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
     "LICENSE",
     "requirements.txt",
     "run_tela.py",
@@ -37,6 +39,8 @@ DOC_FILES = (
 REQUIRED_IN_ZIP = (
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
     "LICENSE",
     "requirements.txt",
     "run_tela.py",
@@ -143,7 +147,7 @@ def build_zip(root: Path, output_path: Path | None = None) -> Path:
                 name.startswith(("bin/", "outputs/", ".git/"))
                 or "__pycache__" in name
                 or name.endswith((".zip", ".pyc"))
-                or name in ("studio_config.json", "studio_recipes.json")
+                or name in ("studio_config.json", "studio_recipes.json", "studio_prompts.json")
             ):
                 raise RuntimeError(f"Forbidden runtime file leaked into release archive: {name}")
 
