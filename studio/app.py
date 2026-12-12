@@ -8182,6 +8182,9 @@ class AiWritePromptReq(BaseModel):
     user_text: str = ""
     seconds: float = 5.0
     window_beats: int = 1
+    image_submode: str = "standard"
+    facefix: bool = False
+    aspect: str = ""
 
 
 class PolishPromptReq(BaseModel):
@@ -8190,6 +8193,9 @@ class PolishPromptReq(BaseModel):
     has_ref_image: bool = False
     frame_role: str = ""
     image_count: int = 0
+    image_submode: str = "standard"
+    facefix: bool = False
+    aspect: str = ""
     blur_mode: str = "none"
     keep_bg: bool = True
     char_type: str = "realistic"
@@ -12121,6 +12127,74 @@ def _execute_h3_skill_chat(
     return cleaned, validation
 
 
+def _build_h3_image_system_prompt(
+    *,
+    image_count: int = 0,
+    pics: str = "",
+    image_submode: str = "standard",
+    facefix: bool = False,
+    aspect: str = "",
+    notes_line: str = "",
+    is_vision: bool = False,
+) -> str:
+    """Build MiniMax-H3-Image-PE aligned plain-text prompt instructions for still-image modes."""
+    sub = (image_submode or "standard").strip().lower()
+    cnt = max(0, int(image_count or 0))
+    pics_str = (pics or ", ".join(f"<Picture {i}>" for i in range(1, cnt + 1))).strip()
+    aspect_clean = (aspect or "").strip()
+
+    parts = [
+        "You are an expert still-image prompt engineer for sfumato-ai/tela MiniMax-H3-Image, following MiniMax-H3-Image-PE still-image caption principles.",
+        "Describe ONE finished, visually inspectable still image in fluent, concrete English rather than meta editing commands.",
+        "For photographs, portraits, or depicted scenes: specify subject identity, explicit camera-relative orientation "
+        "(front-facing, back-facing, left/right profile, front/rear three-quarter), readable pose and hand-to-object contact, "
+        "garment fabric weave, environment, directional lighting, optical lens depth, and natural skin or material texture.",
+        "For design or communication artifacts (posters, character cards, product sheets, infographics, UI screens, covers, packaging): "
+        "organize reading-order layout slots (headline, hero visual, supporting callouts or labels, palette, intentional negative space) with concrete visible content.",
+        "Preserve all requested visible text (Chinese, English, numbers, formulas, punctuation, casing) verbatim inside quotes and state where it sits on the surface.",
+        "Respect exact requested subject count and left/right/depth spatial layout; use positive visual wording (avoid negative tokens such as no, never, or without under CFG=1.0).",
+        "Avoid quality-tag spam such as 'masterpiece, 8k' and avoid writing raw pixel dimensions.",
+    ]
+
+    if sub == "inpaint" and facefix:
+        parts.append(
+            "Submode — FaceFix inpainting: focus on high-fidelity facial restoration inside the masked area (crisp eyes, authentic skin pores, natural expression), "
+            "seamlessly matching surrounding skin tone, directional lighting, and fine grain."
+            + (f" Preserve any explicitly cited references ({pics_str}) cleanly." if cnt > 0 and pics_str else "")
+        )
+    elif sub == "inpaint":
+        ref_clause = f" Reference {pics_str} only for newly synthesized details inside the masked area." if cnt > 0 and pics_str else ""
+        parts.append(
+            "Submode — Still-image masked inpainting: describe the target completed appearance inside the masked area "
+            "so it blends seamlessly with surrounding perspective, lighting, color grading, and grain." + ref_clause
+        )
+    elif cnt > 0:
+        parts.append(
+            f"Submode — Reference-guided still generation: attached references are {pics_str}. "
+            "Cite these exact <Picture N> tags accurately and avoid inventing unattached <Picture M> tags; "
+            "if a reference is a multi-view turnaround sheet, specify rendering only one unified character."
+        )
+    else:
+        parts.append(
+            "Submode — Text-to-Image still generation: expand into a rich completed English still-image caption "
+            "(60-180 words, or longer when detailing posters, infographics, or character sheets)"
+            + (", keeping any user-written <Picture N> tags intact." if not is_vision else ".")
+        )
+
+    if aspect_clean and aspect_clean.lower() not in ("auto", "custom"):
+        parts.append(f"Compose naturally for a {aspect_clean} canvas without writing pixel dimensions into the caption.")
+
+    if notes_line and notes_line.strip():
+        parts.append(notes_line.strip())
+
+    parts.append(
+        "STRICT OUTPUT: Output ONLY ONE plain-text still-image English caption. "
+        "Never wrap in JSON objects or Markdown code fences, omit explanations, and never output video section headers such as "
+        "integrated_multimodal_description:, overall_soundscape:, non_diegetic_music:, or subject_definitions:."
+    )
+    return " ".join(parts)
+
+
 @app.post("/api/ai-write-prompt")
 def api_ai_write_prompt(req: AiWritePromptReq) -> dict[str, Any]:
     cfg = load_config()
@@ -12207,12 +12281,15 @@ def api_ai_write_prompt(req: AiWritePromptReq) -> dict[str, Any]:
             "h3_validation": validation,
         }
 
-    # Non-H3-video mode: H3-Image photography prompt (does NOT load H3 video skill)
-    only = " Output ONLY the prompt text: no explanations, no markdown fences."
-    sys_prompt = (
-        "You write prompts for MiniMax-H3-Image photography (sfumato-ai/tela). "
-        f"Attached references: {pics}. Write ONE photographic English prompt (40-100 words) citing <Picture N>, "
-        f"with framing, outfit fabric, lighting, lens and natural texture. No tag spam.{notes_line}{only}"
+    # Non-H3-video mode: H3-Image still-image prompt (does NOT load H3 video skill)
+    sys_prompt = _build_h3_image_system_prompt(
+        image_count=len(image_uris),
+        pics=pics,
+        image_submode=req.image_submode,
+        facefix=req.facefix,
+        aspect=req.aspect,
+        notes_line=notes_line,
+        is_vision=True,
     )
 
     try:
@@ -12387,21 +12464,30 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
             "Output ONLY the prompt text with no markdown fences."
         )
     else:
-        sys_prompt = (
-            "You are the official prompt engineer for sfumato-ai/tela MiniMax-H3-Image photography. "
-            "Rewrite into a concrete, photographic English prompt (framing, fabric textures, lighting, optical lens, natural skin pores). "
-            "Avoid tag spam like 'masterpiece, 8k'. Keep any <Picture N> tags intact. Output ONLY the prompt."
+        img_cnt = max(0, int(req.image_count or (1 if req.has_ref_image else 0)))
+        img_pics = ", ".join(f"<Picture {i}>" for i in range(1, img_cnt + 1))
+        sys_prompt = _build_h3_image_system_prompt(
+            image_count=img_cnt,
+            pics=img_pics,
+            image_submode=req.image_submode,
+            facefix=req.facefix,
+            aspect=req.aspect,
+            is_vision=False,
         )
+
+    payload: dict[str, Any] = {
+        "model": model_name,
+        "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text}],
+        "temperature": 0.35,
+    }
+    if req.mode == "image":
+        payload["max_tokens"] = 1500
 
     try:
         resp = _post_chat_completion(
             base_url,
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            payload={
-                "model": model_name,
-                "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text}],
-                "temperature": 0.35,
-            },
+            payload=payload,
             timeout=60,
         )
         if not resp.ok:

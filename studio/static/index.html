@@ -782,7 +782,7 @@
   }
   .stage-media-wrap video, .stage-media-wrap img { max-width: 100%; max-height: max(400px, calc(100vh - 300px)); display: block; object-fit: contain; }
   .pg-fold {
-    border: 1px solid var(--line); border-radius: 10px; background: var(--soft); margin-bottom: 10px; overflow: hidden;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--soft); margin-bottom: 10px; overflow: hidden; flex-shrink: 0;
   }
   .pg-fold > summary {
     cursor: pointer; list-style: none; padding: 10px 13px; font-weight: 600; font-size: 13px; color: var(--ink);
@@ -1370,7 +1370,7 @@
         <div class="step-hd" style="margin-bottom:0;">
           <div class="step-t"><span class="step-n">2</span><span id="bSwapStep2Title">告诉 AI 怎么换</span></div>
           <div style="display:flex;gap:5px;align-items:center;">
-            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('swap')">提示词参考</button>
             <button type="button" class="btn btn-sm btn-blue" id="bSwapWatchPromptBtn" onclick="aiWatchSwapPrompt(this)">AI 看片写词</button>
           </div>
         </div>
@@ -1588,7 +1588,7 @@
         <div class="step-hd">
           <div class="step-t"><span class="step-n">2</span>描述画面与声音</div>
           <div style="display:flex;gap:5px;">
-            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('video')">提示词参考</button>
             <button class="btn btn-sm" onclick="insertCutSymbol()" title="插入 || 分窗符：仅在需要分段接力生成时使用；不加 || 默认整段一次直出">+ ||</button>
             <button class="btn btn-sm btn-blue" onclick="aiVideoPrompt(this)">AI 帮我写</button>
           </div>
@@ -1709,7 +1709,7 @@
         <div class="step-hd">
           <div class="step-t"><span class="step-n">1</span>描述想画的内容</div>
           <div style="display:flex;gap:5px;">
-            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('image')">提示词参考</button>
             <button class="btn btn-sm" onclick="fillImgTemplate()">摄影模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiImagePrompt(this)">AI 帮我写</button>
           </div>
@@ -2068,7 +2068,7 @@
         <div class="pipe-hd">
           <div class="step-t"><span class="pipe-tag mono">02</span>素材、剧本与音轨</div>
           <div style="display:flex;gap:5px;">
-            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('video')">提示词参考</button>
             <button class="btn btn-sm" onclick="insertCutSymbol()" title="插入 || 分窗符：仅在需要分段接力生成时使用；不加 || 默认整段一次直出">+ ||</button>
             <button class="btn btn-sm" onclick="fillVidTemplate()">官方模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiVideoPrompt(this)">AI 写词 / 扩写</button>
@@ -2649,10 +2649,11 @@
             </div>
           </div>
           <div>
-            <div class="lbl">
-              <span id="psPromptLabel">最终换人提示词（可自定义微调）</span>
+            <div class="lbl" style="flex-wrap:wrap;gap:6px 10px;align-items:center;">
+              <span id="psPromptLabel" style="white-space:nowrap;">最终换人提示词（可自定义微调）</span>
               <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+                <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('swap')">提示词参考</button>
+                <button type="button" class="btn btn-sm" id="psFillTplBtn" onclick="fillSwapTemplate()">结构模板</button>
                 <button type="button" class="btn btn-sm btn-blue" id="psWatchPromptBtn" onclick="aiWatchSwapPrompt(this)">AI 看片写词</button>
                 <button type="button" class="btn btn-sm btn-blue" id="psPolishBtn" onclick="aiPolishSwap(this)">AI 写词 / 扩写</button>
                 <button type="button" class="btn btn-sm" id="psResetPromptBtn" onclick="resetSwapCustomPrompt()">重置为自动拼接</button>
@@ -2949,7 +2950,7 @@
         <div class="pipe-hd">
           <div class="step-t"><span class="pipe-tag mono">02</span>模式、画面与参考 (1–9张)</div>
           <div style="display:flex;gap:5px;">
-            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal('image')">提示词参考</button>
             <button class="btn btn-sm" onclick="fillImgTemplate()">摄影模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiImagePrompt(this)">AI 写词 / 扩写</button>
           </div>
@@ -4062,7 +4063,7 @@
       </div>
     </div>
     <div class="modal-b" id="promptGuideBody" style="max-height:70vh;overflow-y:auto;">
-      <details class="pg-fold" open>
+      <details class="pg-fold" data-pg-topic="core" open>
         <summary><span><span class="pg-tag">核心铁律</span>一、语义槽位唯一与 CFG=1.0 正向锁定法则</span></summary>
         <div class="pg-fold-body">
           <ul>
@@ -4074,7 +4075,7 @@
         </div>
       </details>
 
-      <details class="pg-fold">
+      <details class="pg-fold" data-pg-topic="video,swap">
         <summary><span><span class="pg-tag">官方结构</span>二、视频生片三段式 vs 多参 / 换人六段式字段表</span></summary>
         <div class="pg-fold-body">
           <p>H3 视频官方推荐使用严格的字段分段名（每个字段名独占一行以冒号结尾），方便模型稳定解析动作与声音通道：</p>
@@ -4098,7 +4099,7 @@
         </div>
       </details>
 
-      <details class="pg-fold">
+      <details class="pg-fold" data-pg-topic="video">
         <summary><span><span class="pg-tag">表演微表情</span>三、情感戏拆解逻辑与七族可读动作链</span></summary>
         <div class="pg-fold-body">
           <p>写看得见的生理细节（眼神落点 → 呼吸与肩颈 → 指尖/唇线），避免写“她非常悲伤”“气氛压抑”等模型无法执行的结论词；10 秒内最多安排 2 次情绪转折并留出静止反应时间：</p>
@@ -4119,7 +4120,7 @@
         </div>
       </details>
 
-      <details class="pg-fold">
+      <details class="pg-fold" data-pg-topic="video">
         <summary><span><span class="pg-tag">高密动作</span>四、动作 / 战斗戏因果链与连续性账本</span></summary>
         <div class="pg-fold-body">
           <ul>
@@ -4130,7 +4131,7 @@
         </div>
       </details>
 
-      <details class="pg-fold">
+      <details class="pg-fold" data-pg-topic="video">
         <summary><span><span class="pg-tag">声音设计</span>五、对白、拟音与配乐分层配合</span></summary>
         <div class="pg-fold-body">
           <ul>
@@ -4141,13 +4142,43 @@
         </div>
       </details>
 
-      <details class="pg-fold">
+      <details class="pg-fold" data-pg-topic="swap">
         <summary><span><span class="pg-tag">换人与分镜</span>六、换人参考自查与 17k+5 切镜提醒</span></summary>
         <div class="pg-fold-body">
           <ul>
+            <li><b>换人三种结构按需选用</b>：<code class="mono">Ref2VA / Viggle 换人</code> 选「H3 六段式强锁结构」时按六段规范撰写（建议点「AI 看片写词」自动生成）；选「Tela 简洁单句」或使用 <code class="mono">Viggle 视频编辑</code> 引擎时无需六段式，直接写清晰简洁的英文单句替换或编辑指令即可。</li>
             <li><b>多切镜必先检测</b>：当原参考视频内部存在多次硬切（Jump Cut）时，先点「检测切镜」确认切点时间轴；每段切镜镜头在 <code class="mono">detailed_description</code> 按 <code class="mono">[Shot n]</code> 分段写动作与朝向，能显著减少换人后人物错位或越轴闪烁。</li>
             <li><b>人物外观去污染</b>：替换原片主体时，在替换描述中禁止沿用原片角色自带的发饰、帽檐、配剑或长裙摆外形；需要保留原片道具交互时明确写“持原片同位置道具”。</li>
             <li><b>分镜板帧数计算</b>：H3 为 24fps，单镜时长与 <code class="mono">17k+5</code> 帧数自动对齐（例如 5s 对应 124 帧、10s 对应 245 帧）；分镜卡切入点应避开快速模糊帧，优先用清晰稳态帧作交接。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="pg-fold" data-pg-topic="image">
+        <summary><span><span class="pg-tag">超清生图</span>七、超清生图（H3-Image）静帧提示词与局部重绘规范</span></summary>
+        <div class="pg-fold-body">
+          <p>H3-Image 为静帧图像模型，请直接用一段自然流畅的英文描述完成态静态画面；不要套用视频三段式、六段式或音画字段（<code class="mono">integrated_multimodal_description</code>、<code class="mono">overall_soundscape</code>、<code class="mono">non_diegetic_music</code>、<code class="mono">[Shot 1]</code>），也不要堆砌 <code class="mono">masterpiece, 8k</code> 标签词或手写像素分辨率。</p>
+          <table class="pg-table">
+            <thead>
+              <tr><th>静帧题材类型</th><th>核心描述顺序</th><th>关键保真要点</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>写实摄影 / 场景插画</td>
+                <td>主体身份与相对镜头朝向（正面 / 侧脸 / 背面 / 3/4 视角） → 姿态与手部接触 → 服装材质 → 环境光影 → 镜头与景深质感</td>
+                <td>明确主体数量与左右纵深站位，避免模糊动作词与未交代的手持物细节。</td>
+              </tr>
+              <tr>
+                <td>海报 / 角色卡 / 信息图 / UI</td>
+                <td>按阅读顺序交代版面分区（主标题、主视觉、信息条目、配图标签、色板与留白区域）</td>
+                <td>需要渲染的中文、英文、数字与标点必须用引号原文保留，并写清落在画面哪个位置。</td>
+              </tr>
+            </tbody>
+          </table>
+          <ul>
+            <li><b>多图参考（1–9 张）</b>：使用 <code class="mono">&lt;Picture 1..N&gt;</code> 精准指代人物、服饰或场景参考，不要编造未上传序号；参考三视图或设定图时同样注明只生成单个统一角色。</li>
+            <li><b>局部重绘 / FaceFix</b>：该子模式自动选用 Ref2VA 底座，提示词只需描述遮罩区域重绘后的完成外观，并衔接周围光线、肤色与噪点颗粒；勾选 <code class="mono">--facefix</code> 时留空亦可自动精修面部。</li>
+            <li><b>CFG = 1.0 正向锁定</b>：生图同样遵循正向限定，避免使用 <code class="mono">no / never / without</code> 等否定词，直接正面写出干净背景与完整细节。</li>
           </ul>
         </div>
       </details>
@@ -4512,7 +4543,26 @@ function closeModal(id) {
   }
 }
 
-function openPromptGuideModal() {
+function openPromptGuideModal(topic) {
+  const active = topic || (typeof task === 'string' ? task : '');
+  const folds = [...document.querySelectorAll('#promptGuideBody details.pg-fold')];
+  if (folds.length) {
+    const readTopic = d => (typeof d.getAttribute === 'function' ? (d.getAttribute('data-pg-topic') || '') : (d.dataset?.pgTopic || ''));
+    const hasTopicMeta = folds.some(d => !!readTopic(d));
+    if (hasTopicMeta && active) {
+      let anyMatched = false;
+      folds.forEach(d => {
+        const tags = readTopic(d).split(',').map(s => s.trim()).filter(Boolean);
+        let shouldOpen = false;
+        if (active === 'image') shouldOpen = tags.includes('image');
+        else if (active === 'swap') shouldOpen = tags.includes('swap') || tags.includes('core');
+        else if (active === 'video') shouldOpen = tags.includes('core') || (tags.includes('video') && tags.includes('swap'));
+        if (shouldOpen) anyMatched = true;
+        d.open = shouldOpen;
+      });
+      if (!anyMatched) folds[0].open = true;
+    }
+  }
   openModal('promptGuideModal');
 }
 
@@ -8312,16 +8362,32 @@ async function aiImagePrompt(btn) {
   const orig = I18n.sourceText(btn);
   btn.disabled = true; btn.textContent = '生成中...';
   try {
+    const submode = state.image.submode || 'standard';
+    const facefix = !!state.image.facefix;
+    const aspect = state.image.aspect || '';
     let res;
     if (state.image.refs.length > 0) {
       res = await apiJson('/api/ai-write-prompt', {
         method: 'POST',
-        body: JSON.stringify({ mode: 'image', images: state.image.refs.map(x => x.path), user_text: state.image.prompt })
+        body: JSON.stringify({
+          mode: 'image',
+          images: state.image.refs.map(x => x.path),
+          user_text: state.image.prompt,
+          image_submode: submode,
+          facefix,
+          aspect
+        })
       });
     } else {
       res = await apiJson('/api/polish-prompt', {
         method: 'POST',
-        body: JSON.stringify({ mode: 'image', raw_text: state.image.prompt })
+        body: JSON.stringify({
+          mode: 'image',
+          raw_text: state.image.prompt,
+          image_submode: submode,
+          facefix,
+          aspect
+        })
       });
     }
     syncImgField('prompt', res.prompt);
@@ -8331,129 +8397,149 @@ async function aiImagePrompt(btn) {
   finally { btn.disabled = false; btn.textContent = orig; }
 }
 
-async function aiWatchSwapPrompt(btn) {
-  if ((state.swap.engine || 'ref2va') === 'viggle_edit') {
-    toast('Viggle 编辑模式无需使用换人看片写词，请改用『AI 写词 / 扩写』');
-    return;
-  }
-  if (!state.swap.rolePath) { toast('请先上传目标角色参考图'); return; }
-  if (!state.swap.vidPath) { toast('请先上传原动作视频'); return; }
-  const btnEl = btn || document.getElementById(mode === 'pro' ? 'psWatchPromptBtn' : 'bSwapWatchPromptBtn');
-  const orig = btnEl ? (typeof I18n !== 'undefined' && typeof I18n.sourceText === 'function' ? I18n.sourceText(btnEl) : btnEl.textContent) : '';
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '看片写词中...'; }
-  try {
-    const promptStyle = mode === 'pro'
-      ? (document.getElementById('pSwapStyle')?.value || 'h3_6section')
-      : 'h3_6section';
-    const keepBgEl = document.getElementById('psKeepBg');
-    const keepBg = mode === 'pro' && keepBgEl ? !!keepBgEl.checked : true;
-    const audioMode = document.getElementById('psAudio')?.value || 'auto';
-    const seconds = state.swap.durMode === 'preview_5s' ? 5.0 : Number(state.swap.vidMeta?.duration || 0);
-    const res = await apiJson('/api/swap/watch-prompt', {
-      method: 'POST',
-      body: JSON.stringify({
-        role_image: state.swap.rolePath,
-        guide_video: state.swap.vidPath,
-        extra_images: (state.swap.extraRefs || []).map(x => x.path),
-        prompt_style: promptStyle,
-        swap_engine: state.swap.engine || 'ref2va',
-        keep_bg: keepBg,
-        keep_audio: audioMode !== 'mute',
-        blur_mode: state.swap.blurMode || 'none',
-        seconds,
-        notes: state.swap.target || ''
-      })
-    });
-    const meta = res.meta || {};
-    if (meta.char_type) setSwapCharType(meta.char_type);
-    if (typeof meta.is_turnaround === 'boolean') syncSwapField('turn', meta.is_turnaround);
-    if (meta.target_desc) syncSwapField('target', meta.target_desc);
-    syncSwapField('customPrompt', res.prompt || '');
-    captureDraftPrompt('swap', res.prompt || '');
-    const warnCnt = Array.isArray(res.lint_warnings) ? res.lint_warnings.length : 0;
-    const warnSuffix = warnCnt ? `（${warnCnt} 条提示词密度建议）` : '';
-    if (mode !== 'pro') {
-      setMode('pro');
-      expandStep('ps-2');
-      toast(`AI 看片写词已生成提示词，已切至专家模式展示完整指令${warnSuffix}`);
-    } else {
-      toast(`AI 看片写词已生成换人提示词${warnSuffix}`);
-    }
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
-  }
-}
-
-function triggerStoryboardDetectCuts() {
-  pickFile('vidDetectCuts');
-}
-
-async function applyDetectedCutsFromVideo(videoPath) {
-  if (!videoPath) return;
-  try {
-    const res = await apiJson('/api/video/detect-cuts', {
-      method: 'POST',
-      body: JSON.stringify({ video_path: videoPath })
-    });
-    const segs = Array.isArray(res.segments) ? res.segments : [];
-    if (!segs.length) {
-      toast('未检测到有效分段');
-      return;
-    }
-    state.video.shots = segs.map((seg, idx) => ({
-      prompt: '',
-      seconds: Math.max(1, Number(seg.duration) || 5),
-      frames: Number(seg.target_frames) || undefined,
-      chain: idx > 0
-    }));
-    setVidSubmode('shots');
-    renderShotCards();
-    updateStepSummaries();
-    schedulePreview();
-    const cutsCnt = Array.isArray(res.cuts) ? res.cuts.length : 0;
-    toast(`已识别 ${cutsCnt} 个切点，拆分为 ${segs.length} 个分镜`);
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function detectSwapGuideCuts() {
-  if (!state.swap.vidPath) { toast('请先上传原动作视频'); return; }
-  const btns = ['bSwapDetectCutsBtn', 'pSwapDetectCutsBtn'].map(id => document.getElementById(id)).filter(Boolean);
-  const orig = btns.map(b => (typeof I18n !== 'undefined' && typeof I18n.sourceText === 'function' ? I18n.sourceText(b) : b.textContent));
-  btns.forEach(b => { b.disabled = true; b.textContent = '检测中...'; });
-  try {
-    const res = await apiJson('/api/video/detect-cuts', {
-      method: 'POST',
-      body: JSON.stringify({ video_path: state.swap.vidPath })
-    });
-    const cuts = Array.isArray(res.cuts) ? res.cuts : [];
-    const segs = Array.isArray(res.segments) ? res.segments : [];
-    const note = cuts.length
-      ? `检测到 ${cuts.length} 处硬切 (${cuts.map(c => `${c}s`).join(', ')})，共 ${segs.length} 段`
-      : `未检测到硬切 · 单镜连续 (${res.duration || 0}s)`;
-    const bSn = document.getElementById('bSwapShotNote');
-    const pSn = document.getElementById('pSwapShotNote');
-    if (bSn) bSn.textContent = note;
-    if (pSn) pSn.textContent = note;
-    toast(note);
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btns.forEach((b, idx) => { b.disabled = false; b.textContent = orig[idx]; });
-  }
-}
-
 function insertCutSymbol() {
   syncVidField('prompt', (state.video.prompt ? state.video.prompt.trimEnd() + '\n|| ' : '第一段画面描述...\n|| 第二段画面描述...'));
 }
 function fillVidTemplate() {
-  syncVidField('prompt', 'integrated_multimodal_description:\n[Shot 1] Medium cinematic tracking shot, ...\n\noverall_soundscape:\nNatural ambient environment sounds and crisp physical foley.\n\nnon_diegetic_music:\nN/A');
+  const sub = state.video.submode || 'standard';
+  if (sub === 'inpaint') {
+    syncVidField('prompt', 'Restore clean, seamless details inside the masked region while matching the surrounding motion, lighting, camera grain, and background of the source video.');
+    return;
+  }
+  if (sub === 'multiref') {
+    const items = Array.isArray(state.video.multiItems) ? state.video.multiItems : [];
+    const picN = Math.max(1, items.filter(x => x.media_type === 'image').length);
+    const vidN = items.filter(x => x.media_type === 'video').length;
+    const audN = items.filter(x => x.media_type === 'audio').length;
+    const subDefs = Array.from({ length: picN }, (_, i) => `<Subject ${i + 1}> is the character or visual element from <Picture ${i + 1}>, wearing consistent garments and keeping exact details.`);
+    for (let j = 1; j <= vidN; j++) subDefs.push(`<Video ${j}> supplies camera motion and choreography reference.`);
+    for (let k = 1; k <= audN; k++) subDefs.push(`<Audio ${k}> supplies synchronized audio guidance.`);
+    const retLines = Array.from({ length: picN }, (_, i) => `<Subject ${i + 1}> (appears in [Shot 1]): fully_preserved - appearance, proportions, and clothing from <Picture ${i + 1}>.`);
+    const leadSubs = Array.from({ length: picN }, (_, i) => `<Subject ${i + 1}>`).join(' and ');
+    syncVidField('prompt', [
+      'subject_definitions:',
+      ...subDefs,
+      '',
+      'summary:',
+      `[reference generation] A multi-reference scene featuring ${leadSubs} in cohesive lighting and cinematic framing.`,
+      '',
+      'retention_analysis:',
+      ...retLines,
+      '',
+      'detailed_description:',
+      `[Shot 1] Medium cinematic tracking shot framing ${leadSubs} performing continuous natural action with consistent spatial layout and authentic textures.`,
+      '',
+      'overall_soundscape:',
+      'Natural ambient environment sounds and crisp physical foley matching the action.',
+      '',
+      'non_diegetic_music:',
+      'N/A'
+    ].join('\n'));
+    return;
+  }
+  const baseBody = 'integrated_multimodal_description:\n[Shot 1] Medium cinematic tracking shot, ...\n\noverall_soundscape:\nNatural ambient environment sounds and crisp physical foley.\n\nnon_diegetic_music:\nN/A';
+  if (sub === 'fl2va') {
+    const sec = Number(state.video.seconds || 5);
+    const eff = ((typeof secToFrames === 'function' ? secToFrames(sec) : Math.max(22, Math.round(sec * 24))) / 24).toFixed(2);
+    const hasFirst = !!state.video.firstPath;
+    const hasLast = !!state.video.lastPath;
+    let align = `How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the ${eff}-second mark of the target video.`;
+    if (hasFirst && !hasLast) {
+      align = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.';
+    } else if (!hasFirst && hasLast) {
+      align = `How the reference pictures align with the target video — <Picture 1> (from [Shot 1]) aligns with the ${eff}-second mark of the target video.`;
+    }
+    syncVidField('prompt', `${align}\n\n${baseBody}`);
+    return;
+  }
+  if (sub === 'standard' && state.video.singlePath) {
+    syncVidField('prompt', `For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n${baseBody}`);
+    return;
+  }
+  syncVidField('prompt', baseBody);
 }
 function fillImgTemplate() {
-  syncImgField('prompt', 'Medium close-up studio editorial portrait, shot on 35mm lens f/1.8, soft natural window side lighting, crisp fabric weave and natural skin pores, subtle film grain.');
+  const sub = state.image.submode || 'standard';
+  const refsN = Array.isArray(state.image.refs) ? Math.min(9, state.image.refs.length) : 0;
+  if (sub === 'inpaint' && state.image.facefix) {
+    syncImgField('prompt', 'Restore sharp natural facial features, clear eyes, and authentic skin pores inside the masked area, seamlessly matching the surrounding skin tone, directional lighting, and subtle film grain.');
+    return;
+  }
+  if (sub === 'inpaint') {
+    const msg = refsN > 0
+      ? 'Seamlessly blend the clothing and surface details from <Picture 1> into the masked area, matching the surrounding perspective, ambient lighting, shadows, and natural film grain.'
+      : 'Restore crisp, seamless visual details inside the masked area so the new surface matches surrounding perspective, directional lighting, color grading, and natural texture.';
+    syncImgField('prompt', msg);
+    return;
+  }
+  if (refsN >= 2) {
+    const picTags = Array.from({ length: refsN }, (_, i) => `<Picture ${i + 1}>`).join(' and ');
+    syncImgField('prompt', `Front three-quarter medium shot combining ${picTags} in one unified still photograph, preserving each subject's exact identity, garment fabrics, and proportions, lit by soft directional window light with shallow depth of field and crisp natural skin texture.`);
+    return;
+  }
+  if (refsN === 1) {
+    syncImgField('prompt', 'Front three-quarter medium close-up editorial portrait of the character from <Picture 1>, keeping exact facial structure, hairstyle, and outfit fabric weave, illuminated by soft natural side window light against an uncluttered neutral backdrop, captured on a 50mm lens f/1.8 with subtle fine film grain.');
+    return;
+  }
+  syncImgField('prompt', 'Front three-quarter medium close-up studio editorial portrait, shot on 50mm lens f/1.8, soft natural window side lighting illuminating crisp woven wool fabric and authentic skin texture, calm uncluttered warm gray backdrop, subtle fine film grain.');
+}
+function fillSwapTemplate() {
+  if ((state.swap.engine || 'ref2va') === 'viggle_edit') {
+    syncSwapField('customPrompt', 'Remove the background pedestrians in <Video 1> while preserving the camera motion, street lighting, and main subject unchanged.');
+    return;
+  }
+  const style = document.getElementById('pSwapStyle')?.value || 'concise';
+  const targetRaw = (state.swap.target || '').trim();
+  const target = targetRaw ? `the ${targetRaw}` : 'the main person';
+  const roleRaw = (state.swap.roleDesc || '').trim();
+  const role = roleRaw || 'the character';
+  const subjectLead = roleRaw ? `the character (${roleRaw})` : 'the character';
+  const extraN = Array.isArray(state.swap.extraRefs) ? Math.min(6, state.swap.extraRefs.length) : 0;
+  const extraList = Array.from({ length: extraN }, (_, i) => `<Picture ${i + 2}>`).join(', ');
+  const keepBg = document.getElementById('psKeepBg') ? !!document.getElementById('psKeepBg').checked : true;
+  const keepAudio = (document.getElementById('psAudio')?.value || 'auto') !== 'mute';
+  const others = keepBg ? 'other people, scene background, camera movement and lighting' : 'other people and camera movement';
+
+  if (style === 'h3_6section') {
+    const defs = [
+      'subject_definitions:',
+      `<Subject 1> is ${subjectLead} from <Picture 1>.`,
+    ];
+    for (let i = 2; i <= extraN + 1; i++) {
+      defs.push(`<Picture ${i}> provides supplementary outfit or prop details for <Subject 1>.`);
+    }
+    defs.push(`<Subject 2> is ${target} in <Video 1>, the one being replaced.`);
+    defs.push(`<Subject 3> is everything else in <Video 1>: the ${others}.`);
+    defs.push('<Video 1> is the source reference video.');
+    if (keepAudio) defs.push('<Audio 1> is the synchronized audio track of <Video 1> and is reused.');
+    const ret = [
+      '',
+      'summary:',
+      `[video editing + reference generation${keepAudio ? ' + audio reuse' : ''}] Replace <Subject 2> in <Video 1> with <Subject 1> while keeping <Subject 3> consistent.`,
+      '',
+      'retention_analysis:',
+      '<Subject 1> (appears in [Shot 1]): fully_preserved - face, hairstyle, skin tone, and outfit from <Picture 1>.',
+      '<Subject 2> (position and motion): attribute_transfer - exact posture, position, actions, and timing transferred to <Subject 1>.',
+      `<Subject 3> (appears in [Shot 1]): fully_preserved - ${others} stay consistent with <Video 1>.`,
+    ];
+    if (keepAudio) ret.push('<Audio 1>: fully_copy - original synchronized audio track reused 1:1.');
+    const tail = [
+      '',
+      'detailed_description:',
+      `[Shot 1] In the same framing as <Video 1>, <Subject 1> occupies the exact position of ${target}${extraList ? `, incorporating details from ${extraList},` : ','} performing the same actions and timing while ${others} match <Video 1>.`,
+      '',
+      'overall_soundscape:',
+      keepAudio ? 'The original synchronized audio of <Audio 1> continues uninterrupted.' : 'Natural ambient sound matching the scene.',
+      '',
+      'non_diegetic_music:',
+      'N/A',
+    ];
+    syncSwapField('customPrompt', [...defs, ...ret, ...tail].join('\n'));
+    return;
+  }
+
+  const extraClause = extraList ? ` (incorporating details from ${extraList})` : '';
+  syncSwapField('customPrompt', `Replace ${target} in <Video 1> with ${role} from <Picture 1>${extraClause}, keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame, repeating the same actions and timing, and keeping the ${others} from <Video 1>.`);
 }
 
 /* ================= RECIPES & COMFYUI EXTRACTOR ================= */

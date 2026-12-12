@@ -781,10 +781,12 @@ test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-d
     'overflow: hidden;','max-height: max(400px, calc(100vh - 300px))',
     'class="hw-dock" id="hwDock"','id="hwGpuBar"','id="hwVramBar"','id="hwCpuBar"','id="hwRamBar"',
     'id="btnPromptGuideTop"','class="mask" id="promptGuideModal"',
+    'data-pg-topic="image"','id="psFillTplBtn"','overflow: hidden; flex-shrink: 0;',
     'id="bImgColorMatch"','id="piColorMatch"'
   ]){
     assert.ok(html.includes(tok),`missing HTML/CSS contract: ${tok}`);
   }
+  assert.equal(html.split('async function aiWatchSwapPrompt(').length,2,'duplicate aiWatchSwapPrompt definitions must be removed');
   assert.ok(!html.includes('overflow-x: auto') || !html.slice(html.indexOf('.p-rail {'),html.indexOf('.rail-cap')).includes('overflow-x: auto'),'.p-rail must not show a horizontal scrollbar');
   // B1 must NOT have preset-fill buttons inside promptGuideModal
   const guideSlice=html.slice(html.indexOf('id="promptGuideModal"'),html.indexOf('<!-- Fullscreen Restart Overlay -->'));
@@ -885,12 +887,55 @@ test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-d
   assert.ok(getEl('bSwapShotNote').textContent.includes('4.2s'));
   assert.ok(getEl('pSwapShotNote').textContent.includes('4.2s'));
 
-  // B1: floating modal open & collapse all toggle
+  // B1: floating modal open & collapse all toggle + context topic filtering & smart templates
   vm.runInContext("openPromptGuideModal();toggleAllPromptGuideSections(true);",f.context);
   assert.ok(getEl('promptGuideModal').classList.contains('open'));
   assert.ok(pgFolds.every(x=>x.open===true));
   vm.runInContext("toggleAllPromptGuideSections(false);",f.context);
   assert.ok(pgFolds.every(x=>x.open===false));
+  pgFolds.forEach((d,i)=>{const topics=['core','video,swap','image'];d.getAttribute=k=>(k==='data-pg-topic'?topics[i]:'');});
+  vm.runInContext("openPromptGuideModal('image');",f.context);
+  assert.equal(pgFolds[0].open,false);
+  assert.equal(pgFolds[1].open,false);
+  assert.equal(pgFolds[2].open,true);
+  vm.runInContext("openPromptGuideModal('swap');",f.context);
+  assert.equal(pgFolds[0].open,true);
+  assert.equal(pgFolds[1].open,true);
+  assert.equal(pgFolds[2].open,false);
+
+  vm.runInContext("state.image.submode='standard';state.image.facefix=false;state.image.refs=[];fillImgTemplate();",f.context);
+  const imgT2i=vm.runInContext("state.image.prompt",f.context);
+  assert.ok(imgT2i.includes('Front three-quarter')&&!imgT2i.includes('integrated_multimodal_description:'));
+  vm.runInContext("state.image.refs=[{path:'/a.png'},{path:'/b.png'}];fillImgTemplate();",f.context);
+  assert.ok(vm.runInContext("state.image.prompt",f.context).includes('<Picture 1> and <Picture 2>'));
+  vm.runInContext("state.image.submode='inpaint';state.image.facefix=false;state.image.refs=[];fillImgTemplate();",f.context);
+  assert.ok(vm.runInContext("state.image.prompt",f.context).includes('masked area'));
+  vm.runInContext("state.image.facefix=true;fillImgTemplate();",f.context);
+  assert.ok(vm.runInContext("state.image.prompt",f.context).includes('skin pores'));
+
+  vm.runInContext("state.video.submode='standard';state.video.singlePath='';fillVidTemplate();",f.context);
+  assert.ok(vm.runInContext("state.video.prompt",f.context).startsWith('integrated_multimodal_description:'));
+  vm.runInContext("state.video.singlePath='/s.png';fillVidTemplate();",f.context);
+  assert.ok(vm.runInContext("state.video.prompt",f.context).startsWith('For the target video, at 0.00 seconds into the target video, <Picture 1>'));
+  vm.runInContext("state.video.submode='fl2va';state.video.firstPath='/f.png';state.video.lastPath='/l.png';state.video.seconds=5;fillVidTemplate();",f.context);
+  const vidFl=vm.runInContext("state.video.prompt",f.context);
+  assert.ok(vidFl.includes('Picture 1 (from Shot 1)')&&vidFl.includes('Picture 2 (from Shot 1)'));
+  vm.runInContext("state.video.submode='multiref';state.video.multiItems=[{media_type:'image',path:'/a.png'},{media_type:'image',path:'/b.png'}];fillVidTemplate();",f.context);
+  assert.ok(vm.runInContext("state.video.prompt",f.context).includes('subject_definitions:'));
+  vm.runInContext("state.video.submode='inpaint';fillVidTemplate();",f.context);
+  assert.ok(vm.runInContext("state.video.prompt",f.context).includes('masked region'));
+
+  vm.runInContext("state.swap.engine='ref2va';",f.context);
+  getEl('pSwapStyle').value='concise';
+  vm.runInContext("fillSwapTemplate();",f.context);
+  assert.ok(vm.runInContext("state.swap.customPrompt",f.context).startsWith('Replace '));
+  getEl('pSwapStyle').value='h3_6section';
+  vm.runInContext("state.swap.roleDesc='';fillSwapTemplate();",f.context);
+  const sw6=vm.runInContext("state.swap.customPrompt",f.context);
+  assert.ok(sw6.includes('subject_definitions:')&&sw6.includes('non_diegetic_music:')&&!sw6.includes('the character (the character)'));
+  vm.runInContext("state.swap.engine='viggle_edit';fillSwapTemplate();",f.context);
+  const vEditTpl=vm.runInContext("state.swap.customPrompt",f.context);
+  assert.ok(vEditTpl.includes('<Video 1>')&&!vEditTpl.includes('subject_definitions:'));
 
   // B2: colorMatch sync, payload, and workspace metadata restore
   vm.runInContext("task='image';syncImgField('colorMatch','reinhard');",f.context);

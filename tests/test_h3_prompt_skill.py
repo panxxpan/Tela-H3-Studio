@@ -391,6 +391,84 @@ class H3PromptSkillTests(unittest.TestCase):
                     self.assertEqual(ctx.exception.status_code, 500)
                     self.assertIn(rel, ctx.exception.detail)
 
+    def test_h3_image_pe_prompt_rules_and_submode_isolation(self):
+        captured: list[dict] = []
+
+        def fake_post(url, headers, payload, timeout=90):
+            captured.append(payload)
+            return _FakeResp(
+                'A clean editorial café facade in sunlit alley with "欢迎光临" hand-painted on the wooden signboard.'
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            up_dir = out_dir / "uploads"
+            up_dir.mkdir(parents=True)
+            p1 = up_dir / "role.png"
+            p2 = up_dir / "cafe.png"
+            p1.write_bytes(_TINY_PNG)
+            p2.write_bytes(_TINY_PNG)
+
+            with (
+                patch.object(studio_app, "OUTPUT_DIR", out_dir),
+                patch.object(studio_app, "load_config", return_value=_mock_cfg()),
+                patch.object(studio_app, "_post_chat_completion", side_effect=fake_post),
+            ):
+                r_t2i = studio_app.api_polish_prompt(
+                    studio_app.PolishPromptReq(
+                        mode="image",
+                        raw_text='海报主标题"欢迎光临"，极简咖啡馆外墙',
+                        aspect="3:4",
+                    )
+                )
+                r_multi = studio_app.api_ai_write_prompt(
+                    studio_app.AiWritePromptReq(
+                        mode="image",
+                        images=[str(p1), str(p2)],
+                        aspect="16:9",
+                        user_text="双人咖啡馆合影",
+                    )
+                )
+                r_facefix = studio_app.api_polish_prompt(
+                    studio_app.PolishPromptReq(
+                        mode="image",
+                        raw_text="清晰眼神与自然肤质",
+                        image_submode="inpaint",
+                        facefix=True,
+                    )
+                )
+                r_inpaint = studio_app.api_polish_prompt(
+                    studio_app.PolishPromptReq(
+                        mode="image",
+                        raw_text="替换为亚麻西装外套",
+                        image_submode="inpaint",
+                        facefix=False,
+                        image_count=1,
+                    )
+                )
+
+        self.assertEqual(len(captured), 4)
+        for p in captured:
+            sys_msg = p["messages"][0]["content"]
+            self.assertIn("MiniMax-H3-Image-PE", sys_msg)
+            self.assertIn("integrated_multimodal_description:", sys_msg)
+            self.assertNotIn("h3-prompt-writing", sys_msg)
+            self.assertNotIn("Video Prompt Writing Guide (T2VA / I2VA / FL2VA / L2VA)", sys_msg)
+            self.assertNotIn("Full-Reference Mode Rewrite Output Format Guide", sys_msg)
+            self.assertGreaterEqual(p.get("max_tokens", 0), 1500)
+
+        self.assertIn("3:4 canvas", captured[0]["messages"][0]["content"])
+        self.assertIn("<Picture 1>, <Picture 2>", captured[1]["messages"][0]["content"])
+        self.assertIn("16:9 canvas", captured[1]["messages"][0]["content"])
+        self.assertIn("FaceFix inpainting", captured[2]["messages"][0]["content"])
+        self.assertIn("skin pores", captured[2]["messages"][0]["content"])
+        self.assertIn("Still-image masked inpainting", captured[3]["messages"][0]["content"])
+        self.assertIn("<Picture 1>", captured[3]["messages"][0]["content"])
+
+        for res in (r_t2i, r_multi, r_facefix, r_inpaint):
+            self.assertNotIn("skill_id", res)
+            self.assertNotIn("h3_validation", res)
+
 
 if __name__ == "__main__":
     unittest.main()
