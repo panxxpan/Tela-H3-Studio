@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tela Studio v0.4.12 — Visual Workbench & Production Backend for sfumato-ai/tela."""
+"""Tela Studio v0.4.13 — Visual Workbench & Production Backend for sfumato-ai/tela."""
 
 from __future__ import annotations
 
@@ -58,6 +58,9 @@ from studio.model_registry import (
     _read_safetensors_header,
     build_bundle_model_ids,
     flatten_subfolders_with_hardlinks,
+    inspect_controlnet_header,
+    inspect_dial_header,
+    inspect_latent_upscaler_header,
     inspect_safetensors_header,
     inspect_text_encoder_header,
     resolve_model_cli_spec,
@@ -102,9 +105,9 @@ from studio.mcp_server import (
     resolve_opaque_media_id,
 )
 
-STUDIO_VERSION = "0.4.12"
+STUDIO_VERSION = "0.4.13"
 RECOMMENDED_TELA_VERSION = "0.5.1"
-BEST_TELA_VERSION = "0.5.19"
+BEST_TELA_VERSION = "0.5.20"
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
 
 
@@ -1182,7 +1185,7 @@ def _query_nvidia_smi_gpus() -> list[dict[str, Any]]:
                 "vram_total_gb": v_tot,
                 "vram_free_gb": v_free,
                 "gpu_cc": cc,
-                "cc_supported": cc == 0 or cc >= 86,
+                "cc_supported": _is_gpu_cc_supported(cc, tela_version=get_tela_version()) if 0 < cc < 86 else True,
                 "is_blackwell": cc >= 120,
                 "recommended_precision": "nvfp4" if cc >= 120 else "int4",
             })
@@ -1246,7 +1249,7 @@ def enumerate_nvidia_gpus(force_refresh: bool = False) -> list[dict[str, Any]]:
             cc = int(base.get("gpu_cc") or 0)
             base["index"] = idx
             base["driver_version"] = base.get("driver_version") or drv_ver
-            base["cc_supported"] = cc == 0 or cc >= 86
+            base["cc_supported"] = _is_gpu_cc_supported(cc, tela_version=get_tela_version()) if 0 < cc < 86 else True
             base["is_blackwell"] = cc >= 120
             base["recommended_precision"] = "nvfp4" if cc >= 120 else "int4"
             reconciled.append(base)
@@ -1267,7 +1270,7 @@ def enumerate_nvidia_gpus(force_refresh: bool = False) -> list[dict[str, Any]]:
                 "vram_total_gb": round(float(gpu.get("vram_total_mb") or 0) / 1024.0, 1),
                 "vram_free_gb": round(float(gpu.get("vram_free_mb") or 0) / 1024.0, 1),
                 "gpu_cc": cc,
-                "cc_supported": cc == 0 or cc >= 86,
+                "cc_supported": _is_gpu_cc_supported(cc, tela_version=get_tela_version()) if 0 < cc < 86 else True,
                 "is_blackwell": cc >= 120,
                 "recommended_precision": "nvfp4" if cc >= 120 else "int4",
             })
@@ -1568,6 +1571,21 @@ def tela_version_at_least(ver: str, min_ver: tuple[int, int, int]) -> bool:
     return True if parsed is None else parsed >= min_ver
 
 
+def _is_gpu_cc_supported(
+    cc: int,
+    *,
+    tela_version: str = "",
+    tela_caps: dict[str, Any] | None = None,
+) -> bool:
+    if cc <= 0 or cc >= 86:
+        return True
+    if cc >= 75:
+        if isinstance(tela_caps, dict) and "turing_sm75" in tela_caps:
+            return bool(tela_caps["turing_sm75"])
+        return tela_version_at_least(tela_version, (0, 5, 20))
+    return False
+
+
 _CLI_CAPS_CACHE_LOCK = threading.Lock()
 _CLI_CAPS_CACHE: dict[str, Any] = {"sig": None, "caps": None}
 
@@ -1581,6 +1599,14 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "res_2s": False,
         "swiglu_quant": False,
         "audio_window": False,
+        "relayvsr_x4": False,
+        "latent_upscaler": False,
+        "selflift": False,
+        "controlnet": False,
+        "dial": False,
+        "ref_match_max": False,
+        "ref_prompt_only": False,
+        "spark_reblock_reuse": False,
     }
     if not TELA_EXE.is_file():
         return defaults
@@ -1616,6 +1642,14 @@ def _probe_tela_cli_capabilities() -> dict[str, bool]:
         "res_2s": "res_2s" in help_txt,
         "swiglu_quant": "--swiglu-quant" in help_txt,
         "audio_window": "<start>-<end>" in help_txt or "start-end" in help_txt,
+        "relayvsr_x4": "relayvsr-x4" in help_txt,
+        "latent_upscaler": "--latent-upscaler" in help_txt,
+        "selflift": "--stop-after-step" in help_txt and "--resume-step" in help_txt,
+        "controlnet": "--controlnet" in help_txt,
+        "dial": "--dial" in help_txt,
+        "ref_match_max": ":max" in help_txt,
+        "ref_prompt_only": ":prompt" in help_txt,
+        "spark_reblock_reuse": "--spark-reblock-reuse" in help_txt,
     }
     with _CLI_CAPS_CACHE_LOCK:
         _CLI_CAPS_CACHE["sig"] = sig
@@ -1634,9 +1668,18 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "res_2s": False,
         "swiglu_quant": False,
         "audio_window": False,
+        "relayvsr_x4": False,
+        "latent_upscaler": False,
+        "selflift": False,
+        "controlnet": False,
+        "dial": False,
+        "ref_match_max": False,
+        "ref_prompt_only": False,
+        "spark_reblock_reuse": False,
     }
-    # Semver >= 0.5.19 implies upstream main features (unless explicit binary probe says otherwise)
+    # Semver >= 0.5.19 / >= 0.5.20 implies upstream release features (unless explicit binary probe says otherwise)
     ver_0519 = parsed is None or parsed >= (0, 5, 19) or ("dev" in (ver or "").lower() and parsed >= (0, 5, 18))
+    ver_0520 = parsed is None or parsed >= (0, 5, 20) or ("dev" in (ver or "").lower() and parsed >= (0, 5, 19))
     return {
         "ref_cache": tela_version_at_least(ver, (0, 4, 9)),
         "attn_fp4": tela_version_at_least(ver, (0, 4, 11)),
@@ -1669,6 +1712,16 @@ def compute_tela_capabilities(ver: str, *, probe_cli: bool = False) -> dict[str,
         "res_2s": bool(cli_caps["res_2s"] or ver_0519),
         "swiglu_quant": bool(cli_caps["swiglu_quant"] or ver_0519),
         "audio_window": bool(cli_caps["audio_window"] or ver_0519),
+        "relayvsr_x4": bool(cli_caps["relayvsr_x4"] or ver_0520),
+        "latent_upscaler": bool(cli_caps["latent_upscaler"] or ver_0520),
+        "selflift": bool(cli_caps["selflift"] or ver_0520),
+        "controlnet": bool(cli_caps["controlnet"] or ver_0520),
+        "dial": bool(cli_caps["dial"] or ver_0520),
+        "ref_match_max": bool(cli_caps["ref_match_max"] or ver_0520),
+        "ref_prompt_only": bool(cli_caps["ref_prompt_only"] or ver_0520),
+        "spark_reblock_reuse": bool(cli_caps["spark_reblock_reuse"] or ver_0520),
+        "turing_sm75": bool(ver_0520),
+        "shots_upscaler_fixed": bool(ver_0520),
         "recommended_version": RECOMMENDED_TELA_VERSION,
         "best_version": BEST_TELA_VERSION,
         "needs_upgrade": parsed is not None and parsed < rec,
@@ -1702,6 +1755,7 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
         "gpu_name": "未检测到 NVIDIA GPU",
         "gpu_cc": 0,
         "gpu_support": "unknown",
+        "gpu_unified": False,
         "cc_supported": True,
         "is_blackwell": False,
         "recommended_precision": "int4",
@@ -1715,6 +1769,16 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
         "commit_total_gb": mem["commit_total_gb"],
         "commit_avail_gb": mem["commit_avail_gb"],
         "pagefile_gb": mem["pagefile_gb"],
+        "host_os": "windows" if os.name == "nt" else "linux",
+        "host_pin_free_gb": 0.0,
+        "host_allow_pin": True,
+        "host_ram_budget_gb": 0.0,
+        "host_env_overrides": {},
+        "presets": [],
+        "spill_dir": "",
+        "spill_writable": True,
+        "spill_free_gb": 0.0,
+        "cache_subdirs": [],
         "vram_tier": "mid",
         "raw_output": "",
     }
@@ -1764,6 +1828,8 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
             info["gpu_cc"] = int(gpu["cc"])
         if gpu.get("support"):
             info["gpu_support"] = str(gpu["support"])
+        if "unified" in gpu:
+            info["gpu_unified"] = bool(gpu.get("unified"))
         if gpu.get("vram_total_mb"):
             info["vram_total_gb"] = round(float(gpu["vram_total_mb"]) / 1024.0, 1)
         if gpu.get("vram_free_mb"):
@@ -1778,9 +1844,33 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
             info["ram_total_gb"] = round(float(host["ram_total_mb"]) / 1024.0, 1)
         if host.get("ram_avail_mb") and info["ram_avail_gb"] <= 0:
             info["ram_avail_gb"] = round(float(host["ram_avail_mb"]) / 1024.0, 1)
+        if host.get("os"):
+            info["host_os"] = str(host["os"])
+        if host.get("pin_free_bytes") is not None:
+            info["host_pin_free_gb"] = round(float(host["pin_free_bytes"]) / (1024.0**3), 1)
+        if "allow_pin" in host:
+            info["host_allow_pin"] = bool(host.get("allow_pin"))
+        if host.get("ram_budget_bytes") is not None:
+            info["host_ram_budget_gb"] = round(float(host["ram_budget_bytes"]) / (1024.0**3), 1)
+        if isinstance(host.get("env"), dict):
+            info["host_env_overrides"] = dict(host["env"])
+        assets_block = data.get("assets") or {}
+        if isinstance(assets_block, dict) and isinstance(assets_block.get("presets"), list):
+            info["presets"] = [str(x) for x in assets_block["presets"] if str(x).strip()]
+        spill_block = data.get("spill") or {}
+        if isinstance(spill_block, dict):
+            if spill_block.get("dir"):
+                info["spill_dir"] = str(spill_block["dir"])
+            if "writable" in spill_block:
+                info["spill_writable"] = bool(spill_block.get("writable"))
+            if spill_block.get("free_bytes") is not None:
+                info["spill_free_gb"] = round(float(spill_block["free_bytes"]) / (1024.0**3), 1)
+        cache_block = data.get("cache") or {}
+        if isinstance(cache_block, dict) and isinstance(cache_block.get("subdirs"), list):
+            info["cache_subdirs"] = list(cache_block["subdirs"])
 
     cc = info["gpu_cc"]
-    info["cc_supported"] = cc == 0 or cc >= 86
+    info["cc_supported"] = _is_gpu_cc_supported(cc, tela_version=tela_ver, tela_caps=info["tela_caps"])
     info["is_blackwell"] = cc >= 120
     info["recommended_precision"] = "nvfp4" if cc >= 120 else "int4"
 
@@ -2969,29 +3059,97 @@ def parse_and_validate_pins(raw_pins: str) -> tuple[list[int | str], str]:
     return vals, ""
 
 
+def _parse_ref_item_modifiers(raw: str) -> dict[str, Any]:
+    """Parses `<path>[:size|:match|:max][:w<spec>][:prompt]` in any order (preserving Windows drive letters).
+
+    Returns `{path, size_spec, win_spec, win_valid, prompt_only, size_conflict}`.
+    """
+    rem = (raw or "").strip()
+    if not rem:
+        return {
+            "path": "",
+            "size_spec": "",
+            "win_spec": "",
+            "win_valid": True,
+            "prompt_only": False,
+            "size_conflict": False,
+        }
+    size_spec = ""
+    win_spec = ""
+    win_valid = True
+    prompt_only = False
+    size_conflict = False
+
+    while rem:
+        low = rem.lower()
+        if low.endswith(":prompt") and len(rem) > len(":prompt"):
+            prompt_only = True
+            rem = rem[: -len(":prompt")]
+            continue
+        if low.endswith(":match") and len(rem) > len(":match"):
+            if size_spec and size_spec != "match":
+                size_conflict = True
+            size_spec = "match"
+            rem = rem[: -len(":match")]
+            continue
+        if low.endswith(":max") and len(rem) > len(":max"):
+            if size_spec and size_spec != "max":
+                size_conflict = True
+            size_spec = "max"
+            rem = rem[: -len(":max")]
+            continue
+        m_win = re.search(r":(w[A-Za-z0-9,\-_]*)$", rem, re.I)
+        if m_win and len(rem[: m_win.start()]) >= 1:
+            cand = m_win.group(1).lower()
+            win_spec = cand
+            if not re.fullmatch(r"w\d+(?:(?:-\d+|,\d+)*)", cand):
+                win_valid = False
+            rem = rem[: m_win.start()]
+            continue
+        m_sz = re.search(r":(\d+x\d+|[0-9]+(?:\.[0-9]+)?mp)$", rem, re.I)
+        if m_sz and len(rem[: m_sz.start()]) >= 1:
+            cand_sz = m_sz.group(1).lower()
+            if size_spec and size_spec != cand_sz:
+                size_conflict = True
+            size_spec = cand_sz
+            rem = rem[: m_sz.start()]
+            continue
+        break
+
+    return {
+        "path": rem.strip(),
+        "size_spec": size_spec,
+        "win_spec": win_spec,
+        "win_valid": win_valid,
+        "prompt_only": prompt_only,
+        "size_conflict": size_conflict,
+    }
+
+
+def _format_ref_spec_with_modifiers(
+    path: str,
+    *,
+    size_spec: str = "",
+    win_spec: str = "",
+    prompt_only: bool = False,
+) -> str:
+    out = (path or "").strip()
+    if not out:
+        return ""
+    if size_spec:
+        out += f":{size_spec}"
+    if win_spec:
+        out += f":{win_spec}"
+    if prompt_only:
+        out += ":prompt"
+    return out
+
+
 def _split_ref_item_spec(raw: str) -> tuple[str, str, str, bool]:
     """Splits `<path>[:size][:w<spec>]` safely (preserving Windows drive letters).
     Returns `(clean_path, size_spec, win_spec, win_spec_valid)`."""
-    rem = (raw or "").strip()
-    if not rem:
-        return "", "", "", True
-    win_spec = ""
-    win_valid = True
-    m_win = re.search(r":(w[A-Za-z0-9,\-_]*)$", rem, re.I)
-    if m_win:
-        cand = m_win.group(1).lower()
-        if re.fullmatch(r"w\d+(?:(?:-\d+|,\d+)*)", cand):
-            win_spec = cand
-        else:
-            win_spec = cand
-            win_valid = False
-        rem = rem[: m_win.start()]
-    size_spec = ""
-    m_sz = re.search(r":(\d+x\d+|[0-9]+(?:\.[0-9]+)?mp)$", rem, re.I)
-    if m_sz and len(rem[: m_sz.start()]) >= 1:
-        size_spec = m_sz.group(1).lower()
-        rem = rem[: m_sz.start()]
-    return rem.strip(), size_spec, win_spec, win_valid
+    parsed = _parse_ref_item_modifiers(raw)
+    return parsed["path"], parsed["size_spec"], parsed["win_spec"], bool(parsed["win_valid"])
 
 
 def infer_lora_family(lora: str) -> str:
@@ -3561,6 +3719,8 @@ def select_quant_and_lora_flags(
     cli_audio_vae: str = "",
     skip_auto_vram_cap: bool = False,
     ram_budget_flags: list[str] | None = None,
+    spark_reblock_reuse: str = "on",
+    tela_caps: dict[str, Any] | None = None,
 ) -> list[str]:
     """Compiles verified Tela v0.4.x CLI flags (never emits deprecated v0.3 flags)."""
     flags: list[str] = []
@@ -3615,12 +3775,14 @@ def select_quant_and_lora_flags(
     else:
         flags += ["--quant", "vae-video-dec=int8"]
 
-    # 3. Attention, Text Encoder, CUDA Graph, Ref VLM Drop & DnA Ref Cache (v0.4.9–v0.4.21)
+    # 3. Attention, Text Encoder, CUDA Graph, Ref VLM Drop & DnA Ref Cache (v0.4.9–v0.5.20)
     aq = (attn_quant or "auto").strip().lower()
     if aq == "fp4" and (gpu_cc == 0 or gpu_cc >= 120):
         flags += ["--quant", "attn=fp4"]
-    elif aq in ("fp8", "int8"):
-        flags += ["--quant", f"attn={aq}"]
+    elif aq == "fp8" and (gpu_cc == 0 or gpu_cc >= 89):
+        flags += ["--quant", "attn=fp8"]
+    elif aq == "int8":
+        flags += ["--quant", "attn=int8"]
 
     eff_tq = _normalize_text_quant(text_quant)
     if eff_tq == "auto" and text_int4:
@@ -3679,6 +3841,10 @@ def select_quant_and_lora_flags(
                 flags += ["--spark-min-rows", str(int(spark_min_rows))]
             if spark_topk is not None and 0.0 < float(spark_topk) <= 1.0:
                 flags += ["--spark-topk", f"{float(spark_topk):g}"]
+            if (spark_reblock_reuse or "on").strip().lower() == "off" and (
+                tela_caps is None or tela_caps.get("spark_reblock_reuse")
+            ):
+                flags += ["--spark-reblock-reuse", "off"]
 
     # 5. Step cache (TeaCache / Taylor / Reuse)
     sc = (step_cache or "off").strip().lower()
@@ -4202,6 +4368,11 @@ _GUARDED_CLI_FLAGS = {
     "--keyframe-until",
     "--first-frame",
     "--last-frame",
+    "--controlnet",
+    "--control",
+    "--latent-upscaler",
+    "--dial",
+    "--spark-reblock-reuse",
 }
 
 
@@ -4224,6 +4395,16 @@ def _audit_extra_cli_args(extra_tokens: list[str], gpu_cc: int, tela_version: st
                     "severity": "error",
                     "hard": True,
                     "message": f"附加 CLI 中的 `--quant {nxt}` 仅支持 RTX 50 系 (sm_120+)，当前显卡 sm_{gpu_cc} 会直接崩溃。",
+                    "fix_label": "清空附加参数",
+                    "fix_patch": {"extra_args": ""},
+                })
+            if nxt in ("attn=fp8", "attn-dense=fp8", "attn-sparse=fp8") and 0 < gpu_cc < 89:
+                issues.append({
+                    "id": "extra_quant_fp8_ada",
+                    "layer": "L0",
+                    "severity": "error",
+                    "hard": True,
+                    "message": f"附加 CLI 中的 `--quant {nxt}` 需 RTX 40 系 Ada 及以上 (sm_89+)，当前显卡 sm_{gpu_cc} 不支持 FP8 注意力。",
                     "fix_label": "清空附加参数",
                     "fix_patch": {"extra_args": ""},
                 })
@@ -4367,6 +4548,10 @@ def _add_model_readiness(
 _READINESS_CONFLICTS = {
     "model_dependencies_missing", "gpu_unsupported", "upscaler_requires_0519",
     "upscaler_ckpt_missing", "upscaler_vae_missing",
+    "latent_upscaler_ckpt_missing", "controlnet_ckpt_missing",
+    "relayvsr_x4_requires_0520", "latent_upscaler_requires_0520",
+    "controlnet_requires_0520", "dial_requires_0520",
+    "attn_fp8_requires_ada",
 }
 
 
@@ -4441,14 +4626,32 @@ def _validate_l0_l2_l3_common(
             )
 
     # L0: GPU architecture & hardware quant gates
-    if gpu_cc > 0 and gpu_cc < 86:
+    turing_ok = _is_gpu_cc_supported(75, tela_version=tela_version, tela_caps=tela_caps)
+    if gpu_cc > 0 and not _is_gpu_cc_supported(gpu_cc, tela_version=tela_version, tela_caps=tela_caps):
+        min_sm = "75" if turing_ok else "86"
         _add_conflict(
             conflicts,
             cid="gpu_unsupported",
             layer="L0",
             severity="error",
             hard=True,
-            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。",
+            message=(
+                f"当前显卡架构 sm_{gpu_cc} 不受当前 Tela 内核支持"
+                f"（{'升级 tela v0.5.20+ 并使用含 sm_75 编译版可支持 Turing；' if 75 <= gpu_cc < 86 and not turing_ok else ''}"
+                f"需 sm_{min_sm}+）。"
+            ),
+        )
+    elif 75 <= gpu_cc < 86:
+        _add_conflict(
+            conflicts,
+            cid="gpu_turing_sm75_advisory",
+            layer="L0",
+            severity="warn",
+            hard=False,
+            message=(
+                f"当前显卡为 Turing 架构 (sm_{gpu_cc})：tela v0.5.20 已新增 Turing 编译与运行时兼容，"
+                "但 GitHub 官方预编译发布包仅含 sm_86/89/120，运行 Turing 需使用含 sm_75 的自编译 tela.exe。"
+            ),
         )
     dq = (dit_quant or "auto").strip().lower()
     if (ckpt_prec == "nvfp4" or dq in ("nvfp4", "nvfp4a8")) and 0 < gpu_cc < 120:
@@ -4497,6 +4700,17 @@ def _validate_l0_l2_l3_common(
                 fix_label="注意力精度切回自动",
                 fix_patch={"attn_quant": "auto"},
             )
+    elif aq_low == "fp8" and 0 < gpu_cc < 89:
+        _add_conflict(
+            conflicts,
+            cid="attn_fp8_requires_ada",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"FP8 注意力 (`attn=fp8`) 需 RTX 40 系 Ada 及以上 (sm_89+)，当前显卡为 sm_{gpu_cc}。",
+            fix_label="注意力精度切回自动",
+            fix_patch={"attn_quant": "auto"},
+        )
     eff_tq = _normalize_text_quant(text_quant)
     ampere_te_nvfp4_ok = eff_tq == "nvfp4" and tela_version_at_least(tela_version, (0, 5, 11)) and gpu_cc >= 86
     if eff_tq in ("nvfp4", "nvfp4a8") and 0 < gpu_cc < 120 and not ampere_te_nvfp4_ok:
@@ -5344,8 +5558,12 @@ def _build_upscaler_cli_spec(
             fix_patch={"upscaler": "off"} if not is_standalone else None,
         )
 
-    is_relay = low in ("relayvsr", "relayvsr-x2") or "relayvsr" in low
+    is_relay = low in ("relayvsr", "relayvsr-x2", "relayvsr-x4") or "relayvsr" in low
     fam = "relayvsr" if is_relay else "seedvr2"
+    sc_in = float(scale if scale and scale > 0 else 2.0)
+    want_relay_x4 = is_relay and (
+        "x4" in low or "_4x" in low or (low == "relayvsr" and abs(sc_in - 4.0) < 1e-3)
+    )
     up_list = scan.get("available_upscalers") or []
     matched_entry: dict[str, Any] = {}
     for u in up_list:
@@ -5356,15 +5574,34 @@ def _build_upscaler_cli_spec(
         if raw.lower() == fn_low or raw.lower() == Path(fn).name.lower():
             matched_entry = u
             break
+    if matched_entry and str(matched_entry.get("family") or "").lower() == "relayvsr":
+        if int(matched_entry.get("scale_factor") or 2) == 4 or "x4" in str(matched_entry.get("filename") or "").lower():
+            want_relay_x4 = True
+    if want_relay_x4 and not caps.get("relayvsr_x4"):
+        _add_conflict(
+            conflicts,
+            cid="relayvsr_x4_requires_0520",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"RelayVSR ×4 超分权重需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}），请先升级引擎或改用 RelayVSR ×2。",
+            fix_label="改用 RelayVSR ×2",
+            fix_patch={"upscaler": "off"} if not is_standalone else {"upscaler": "relayvsr-x2", "scale": 2.0},
+        )
     if not matched_entry:
-        # Prefer exact family+variant (e.g. seedvr2-3b -> 3b, seedvr2-7b -> 7b), with 3b default for bare seedvr2.
+        # Prefer exact family+variant (e.g. relayvsr-x4 -> scale_factor 4, seedvr2-3b -> 3b, seedvr2-7b -> 7b).
         for u in up_list:
             ufam = str(u.get("family") or "").lower()
             uvar = str(u.get("variant") or "").lower()
             fn_low = str(u.get("filename") or "").lower()
+            usc = int(u.get("scale_factor") or (4 if "x4" in fn_low else 2))
             if is_relay and ufam == "relayvsr":
-                matched_entry = u
-                break
+                if want_relay_x4 and usc == 4:
+                    matched_entry = u
+                    break
+                if (not want_relay_x4) and usc == 2:
+                    matched_entry = u
+                    break
             if low == "seedvr2-3b" and ufam == "seedvr2" and uvar == "3b":
                 matched_entry = u
                 break
@@ -5381,7 +5618,7 @@ def _build_upscaler_cli_spec(
                         break
                 if matched_entry:
                     break
-        if not matched_entry:
+        if not matched_entry and not is_relay:
             for u in up_list:
                 fn_low = str(u.get("filename") or "").lower()
                 if low != "seedvr2" and low in fn_low:
@@ -5394,27 +5631,39 @@ def _build_upscaler_cli_spec(
         else:
             base_token = str(matched_entry["filename"]).replace("\\", "/")
     else:
-        base_token = low if low in ("relayvsr", "relayvsr-x2", "seedvr2", "seedvr2-3b", "seedvr2-7b") else raw.replace("\\", "/")
+        if want_relay_x4:
+            base_token = "relayvsr-x4"
+        elif low in ("relayvsr", "relayvsr-x2", "seedvr2", "seedvr2-3b", "seedvr2-7b"):
+            base_token = low
+        else:
+            base_token = raw.replace("\\", "/")
 
-    vae_cat_id = "relayvsr_x2_vae" if is_relay else "seedvr2_ema_vae"
+    vae_cat_id = "relayvsr_x4_vae" if want_relay_x4 else ("relayvsr_x2_vae" if is_relay else "seedvr2_ema_vae")
     vae_nested = _resolve_nested_catalog_vae(scan, vae_cat_id, models_dir)
     matched_vae_entry = None
+    want_vae_sc = 4 if want_relay_x4 else 2
     for ve in scan.get("available_upscaler_vaes") or []:
-        if str(ve.get("family") or "").lower() == fam:
-            matched_vae_entry = ve
-            if not vae_nested and ve.get("abs_path"):
-                fname_v = str(ve.get("filename") or "")
-                try:
-                    in_top_vae = bool(models_dir) and Path(str(ve["abs_path"])).parent.resolve() == (Path(models_dir) / "vae").resolve()
-                except OSError:
-                    in_top_vae = "/" not in fname_v
-                if not in_top_vae:
-                    vae_nested = str(ve["abs_path"])
-            break
+        if str(ve.get("family") or "").lower() != fam:
+            continue
+        if is_relay:
+            ve_fn_low = str(ve.get("filename") or "").lower()
+            ve_sc = int(ve.get("scale_factor") or (4 if "x4" in ve_fn_low else 2))
+            if ve_sc != want_vae_sc:
+                continue
+        matched_vae_entry = ve
+        if not vae_nested and ve.get("abs_path"):
+            fname_v = str(ve.get("filename") or "")
+            try:
+                in_top_vae = bool(models_dir) and Path(str(ve["abs_path"])).parent.resolve() == (Path(models_dir) / "vae").resolve()
+            except OSError:
+                in_top_vae = "/" not in fname_v
+            if not in_top_vae:
+                vae_nested = str(ve["abs_path"])
+        break
 
     has_up_ckpt = bool(matched_entry) or (bool(raw) and Path(raw).is_file())
     if caps.get("upscaler") and not has_up_ckpt:
-        pkg_label = "RelayVSR ×2" if is_relay else ("SeedVR2 7B Sharp" if "7b" in low else "SeedVR2 3B")
+        pkg_label = "RelayVSR ×4" if want_relay_x4 else ("RelayVSR ×2" if is_relay else ("SeedVR2 7B Sharp" if "7b" in low else "SeedVR2 3B"))
         _add_conflict(
             conflicts,
             cid="upscaler_ckpt_missing",
@@ -5426,7 +5675,7 @@ def _build_upscaler_cli_spec(
             fix_patch={"upscaler": "off"} if not is_standalone else None,
         )
     elif caps.get("upscaler") and not matched_vae_entry and not vae_nested:
-        vae_label = "RelayVSR ×2 Flash VAE" if is_relay else "SeedVR2 3D EMA VAE"
+        vae_label = "RelayVSR ×4 Flash VAE" if want_relay_x4 else ("RelayVSR ×2 Flash VAE" if is_relay else "SeedVR2 3D EMA VAE")
         _add_conflict(
             conflicts,
             cid="upscaler_vae_missing",
@@ -5440,20 +5689,32 @@ def _build_upscaler_cli_spec(
 
     parts = [base_token]
 
-    sc = float(scale if scale and scale > 0 else 2.0)
+    sc = sc_in
     if is_relay:
-        if abs(sc - 2.0) > 1e-3:
+        eff_relay_scale = 4.0 if want_relay_x4 else 2.0
+        if (not want_relay_x4) and abs(sc - 2.0) > 1e-3:
             _add_conflict(
                 conflicts,
                 cid="relayvsr_scale_x2_only",
                 layer="L3",
                 severity="warn",
                 hard=False,
-                message="RelayVSR 目前仅支持固定 2× 放大，已自动对齐为 x2。",
+                message="RelayVSR ×2 权重固定为 2× 放大，已自动对齐为 x2（若需 4× 请选用 RelayVSR ×4）。",
                 fix_label="倍率对齐 2×",
                 fix_patch={"scale": 2.0, "upscaler_scale": 2.0},
             )
-            sc = 2.0
+        elif want_relay_x4 and abs(sc - 4.0) > 1e-3 and abs(sc - 2.0) > 1e-3:
+            _add_conflict(
+                conflicts,
+                cid="relayvsr_scale_x4_only",
+                layer="L3",
+                severity="warn",
+                hard=False,
+                message="RelayVSR ×4 权重固定为 4× 放大，已自动对齐为 x4。",
+                fix_label="倍率对齐 4×",
+                fix_patch={"scale": 4.0, "upscaler_scale": 4.0},
+            )
+        sc = eff_relay_scale
     else:
         if sc <= 0.0 or sc > 8.0:
             _add_conflict(
@@ -5556,6 +5817,921 @@ def _build_upscaler_cli_spec(
         parts.append(f"seed={int(seed)}")
 
     return ":".join(parts), fam
+
+
+def _has_audio_slice_suffix(audio_arg: str) -> bool:
+    """Checks if `--audio` spec ends in `:START-END` range (rejected by `--latent-upscaler`)."""
+    val = (audio_arg or "").strip()
+    if not val or val.lower() in ("none", "generate", "forced"):
+        return False
+    return bool(re.search(r":[0-9]+(?:\.[0-9]+)?-[0-9]+(?:\.[0-9]+)?$", val))
+
+
+def _infer_default_total_steps(
+    effective_ckpt: str,
+    effective_lora: str,
+    sampler: str = "auto",
+    lora_family: str = "",
+    *,
+    is_remake: bool = False,
+) -> int:
+    """Infers expected total diffusion step count for auto-aligning SelfLift `S1+S2`."""
+    if is_remake:
+        return 6
+    ck_low = (effective_ckpt or "").lower()
+    lr_low = (effective_lora or "").lower()
+    sp_low = (sampler or "").lower()
+    fam = (lora_family or "").lower()
+    if "anyflow2" in lr_low or fam == "anyflow2" or sp_low == "piflow" or "dwd" in lr_low:
+        return 4
+    if "lightx2v" in lr_low or fam == "lightx2v" or "fasth3" in ck_low:
+        return 8
+    if "pika" in lr_low or fam == "pika" or "ref2va" in lr_low:
+        return 6
+    if lr_low in ("", "none"):
+        return 25
+    return 0
+
+
+def _auto_split_latent_steps(total_steps: int) -> tuple[int, int]:
+    """Allocates high-noise low-res (`S1`) and low-noise high-res (`S2`) steps cleanly."""
+    t = int(total_steps or 0)
+    if t < 2:
+        return 2, 1
+    preset_splits = {
+        2: (1, 1),
+        3: (2, 1),
+        4: (3, 1),
+        5: (3, 2),
+        6: (4, 2),
+        8: (6, 2),
+        15: (10, 5),
+        25: (17, 8),
+    }
+    if t in preset_splits:
+        return preset_splits[t]
+    s2 = max(1, int(round(t * 0.3)))
+    s1 = max(1, t - s2)
+    return s1, s2
+
+
+def _compute_pipeline_stage_sizes(
+    base_size: str,
+    *,
+    latent_upscaler_spec: str = "",
+    latent_scale: float = 2.0,
+    upscaler_spec: str = "",
+    upscaler_scale: float = 2.0,
+    upscaler_family: str = "",
+) -> dict[str, Any]:
+    """Computes `base -> stage2 (latent) -> final (pixel)` resolutions in strict execution order."""
+    m = re.match(r"^(\d+)x(\d+)$", str(base_size or "").strip(), re.IGNORECASE)
+    if not m:
+        return {
+            "base_size": base_size,
+            "stage2_size": base_size,
+            "final_size": base_size,
+            "final_w": 0,
+            "final_h": 0,
+        }
+    bw, bh = int(m.group(1)), int(m.group(2))
+    s2w, s2h = bw, bh
+    if latent_upscaler_spec:
+        m_lsz = re.search(r":size=(\d+)x(\d+)", latent_upscaler_spec, re.I)
+        if m_lsz:
+            s2w, s2h = int(m_lsz.group(1)), int(m_lsz.group(2))
+        else:
+            lsc = max(1.0, float(latent_scale or 2.0))
+            s2w = max(1, int(round(bw * lsc)))
+            s2h = max(1, int(round(bh * lsc)))
+    stage2_size = f"{s2w}x{s2h}"
+
+    fw, fh = s2w, s2h
+    if upscaler_spec:
+        is_relay = upscaler_family == "relayvsr" or "relayvsr" in upscaler_spec.lower()
+        is_relay_x4 = is_relay and (
+            "x4" in upscaler_spec.lower()
+            or "_4x" in upscaler_spec.lower()
+            or abs(float(upscaler_scale or 2.0) - 4.0) < 1e-3
+        )
+        psc = (4.0 if is_relay_x4 else 2.0) if is_relay else max(0.5, float(upscaler_scale or 2.0))
+        fw = max(1, int(round(s2w * psc)))
+        fh = max(1, int(round(s2h * psc)))
+    final_size = f"{fw}x{fh}"
+    return {
+        "base_size": base_size,
+        "stage2_size": stage2_size,
+        "final_size": final_size,
+        "final_w": fw,
+        "final_h": fh,
+    }
+
+
+def _build_chained_post_upscale_cmd(
+    *,
+    stage2_in_str: str,
+    final_out_str: str,
+    upscaler_spec: str,
+    models_args: list[str],
+    doc: dict[str, Any],
+    cfg: dict[str, Any],
+    vram_budget: str,
+    ram_flags: list[str],
+    gpu_limit: int,
+    crf: int,
+    pix_fmt: str,
+) -> list[str]:
+    """Builds Pass 2 standalone pixel upscaler command executed after Pass 1 latent upscaling."""
+    cmd: list[str] = [
+        str(TELA_EXE),
+        "render",
+        *_device_cli_flags(doc, cfg),
+        "-i",
+        stage2_in_str,
+        "--upscaler",
+        upscaler_spec,
+        *models_args,
+    ]
+    if vram_budget:
+        cmd += ["--vram-budget", vram_budget]
+    cmd += ram_flags
+    if gpu_limit >= 10:
+        cmd += ["--gpu-limit", f"{gpu_limit}%"]
+    crf_val = max(0, min(51, int(crf)))
+    if crf_val != 16:
+        cmd += ["--crf", str(crf_val)]
+    pf = (pix_fmt or "yuv420p").strip().lower()
+    if pf in ("yuv420p", "yuv444p") and pf != "yuv420p":
+        cmd += ["--pix-fmt", pf]
+    cmd += ["--preview", "on", "-o", final_out_str]
+    return cmd
+
+
+def _build_latent_upscaler_cli_spec(
+    *,
+    latent_upscaler: str,
+    mode: str,
+    s1: int,
+    s2: int,
+    split_sigma: float | None,
+    denoise: float,
+    scale: float,
+    size: str,
+    scan: dict[str, Any],
+    doc: dict[str, Any],
+    conflicts: list[dict[str, Any]],
+    submode: str = "standard",
+    eff_steps: int = 0,
+    valid_knots: str = "",
+    default_total_steps: int = 0,
+    has_dwd: bool = False,
+    has_pixel_upscaler: bool = False,
+    is_remake: bool = False,
+    denoise_val: float = 1.0,
+    audio_arg: str = "",
+) -> tuple[str, dict[str, Any]]:
+    """Builds validated `--latent-upscaler` CLI spec (`split`, `refine`, or `upscale_only`, tela v0.5.20+)."""
+    raw = (latent_upscaler or "off").strip()
+    low = raw.lower()
+    if not raw or low in ("off", "none"):
+        return "", {"scale": 1.0, "size": "", "mode": "split", "s1": 0, "s2": 0}
+
+    tela_ver = str(doc.get("tela_version") or "")
+    caps = doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else compute_tela_capabilities(tela_ver, probe_cli=True)
+    if not caps.get("latent_upscaler"):
+        _add_conflict(
+            conflicts,
+            cid="latent_upscaler_requires_0520",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"H3 二段潜空间超分 (`--latent-upscaler`) 需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}）。",
+            fix_label="关闭潜空间超分",
+            fix_patch={"latent_upscaler": "off"},
+        )
+
+    lu_list = scan.get("available_latent_upscalers") or []
+    matched: dict[str, Any] = {}
+    want_lms = low in ("lms_v01", "lms-v01", "lms")
+    want_3dconv = low in ("3d_conv_v1", "3dconv_v1", "3d-conv-v1")
+    for u in lu_list:
+        fn = str(u.get("filename") or "")
+        if not fn:
+            continue
+        if low == fn.lower() or low == Path(fn).name.lower():
+            matched = u
+            break
+    if not matched and want_lms:
+        for u in lu_list:
+            if str(u.get("variant") or "").lower() == "lms_v01" or "lms" in str(u.get("filename") or "").lower():
+                matched = u
+                break
+    elif not matched and want_3dconv:
+        for u in lu_list:
+            if str(u.get("variant") or "").lower() == "3d_conv_v1" or "lms" not in str(u.get("filename") or "").lower():
+                matched = u
+                break
+    elif not matched and low in ("auto", "default", "3dconv", "3d-conv") and lu_list:
+        matched = lu_list[0]
+    if matched:
+        if matched.get("from_fallback") or ("/" in str(matched.get("filename") or "")):
+            base_tok = str(matched.get("abs_path") or matched["filename"]).replace("\\", "/")
+        else:
+            base_tok = str(matched["filename"]).replace("\\", "/")
+    else:
+        base_tok = raw.replace("\\", "/")
+        if caps.get("latent_upscaler") and not Path(raw).is_file():
+            if want_lms:
+                miss_msg = "未检测到 H3 LMS v0.1 锐度潜空间二采模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
+            elif want_3dconv:
+                miss_msg = "未检测到 H3 3D-Conv v1 潜空间二采模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
+            else:
+                miss_msg = "未检测到 H3 3D-Conv Latent Upscaler 模型，请在「模型管家」下载对应权重（`models/latent_upscale_models/`）。"
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_ckpt_missing",
+                layer="L1",
+                severity="error",
+                hard=True,
+                message=miss_msg,
+                fix_label="关闭潜空间超分",
+                fix_patch={"latent_upscaler": "off"},
+            )
+
+    if is_remake:
+        _add_conflict(
+            conflicts,
+            cid="latent_upscaler_remake_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="`--latent-upscaler` 暂不支持 Viggle `--remake` 换人引擎。",
+            fix_label="关闭潜空间超分",
+            fix_patch={"latent_upscaler": "off"},
+        )
+    if submode == "shots":
+        _add_conflict(
+            conflicts,
+            cid="latent_upscaler_shots_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="`--latent-upscaler` 暂不支持故事板连拍 (`--shots`)。",
+            fix_label="关闭潜空间超分",
+            fix_patch={"latent_upscaler": "off"},
+        )
+    if _has_audio_slice_suffix(audio_arg):
+        _add_conflict(
+            conflicts,
+            cid="latent_upscaler_audio_slice_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="`--latent-upscaler` 与分段裁切音轨 (`--audio ...:START-END`) 互斥。",
+            fix_label="切为 AI 生成音频",
+            fix_patch={"audio_mode": "generate"},
+        )
+
+    lu_mode = (mode or "split").strip().lower()
+    if lu_mode == "denoise":
+        lu_mode = "refine"
+    if lu_mode not in ("split", "refine", "upscale_only"):
+        lu_mode = "split"
+    parts = [base_tok]
+    v_s1 = 0
+    v_s2 = 0
+    if lu_mode == "split":
+        raw_s1 = int(s1 if s1 is not None else 0)
+        raw_s2 = int(s2 if s2 is not None else 0)
+        k_steps = (len(valid_knots.split(",")) - 1) if valid_knots else 0
+        inferred_total = k_steps if k_steps >= 2 else (int(eff_steps) if eff_steps and int(eff_steps) >= 2 else int(default_total_steps or 0))
+        if raw_s1 < 0 or raw_s2 < 0 or ((raw_s1 == 0) != (raw_s2 == 0) and inferred_total < 2):
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_invalid_steps",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message="潜空间 Split 模式的一段步数 S1 与二段步数 S2 必须均为正整数，或双留空以自动对齐步数。",
+                fix_label="恢复自动步数对齐",
+                fix_patch={"latent_upscaler_s1": 0, "latent_upscaler_s2": 0},
+            )
+            v_s1, v_s2 = _auto_split_latent_steps(inferred_total)
+        elif raw_s1 == 0 and raw_s2 == 0:
+            v_s1, v_s2 = _auto_split_latent_steps(inferred_total)
+        elif raw_s1 == 0:
+            v_s2 = raw_s2
+            v_s1 = max(1, inferred_total - v_s2)
+        elif raw_s2 == 0:
+            v_s1 = raw_s1
+            v_s2 = max(1, inferred_total - v_s1)
+        else:
+            v_s1, v_s2 = raw_s1, raw_s2
+        if submode == "inpaint" and float(denoise_val if denoise_val is not None else 1.0) < 1.0 - 1e-4:
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_split_denoise_mutex",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message="潜空间 Split 模式要求 `--denoise` 为 1.0（局部重绘请改用先整段后精修 `refine` 模式）。",
+                fix_label="切换先全生成后精修",
+                fix_patch={"latent_upscaler_mode": "refine"},
+            )
+        total_split = v_s1 + v_s2
+        if raw_s1 > 0 and raw_s2 > 0:
+            if valid_knots:
+                if k_steps != total_split:
+                    _add_conflict(
+                        conflicts,
+                        cid="latent_upscaler_split_steps_mismatch",
+                        layer="L3",
+                        severity="error",
+                        hard=True,
+                        message=f"潜空间 Split ({v_s1}+{v_s2}={total_split} 步) 与当前自定义 Sigmas ({k_steps} 步) 步数不一致；Split 模式需清零 Sigmas 或将节点数对齐为 {total_split}+1。",
+                        fix_label="清空 Sigmas 自动调度",
+                        fix_patch={"knots": "", "steps": 0},
+                    )
+            elif eff_steps and int(eff_steps) > 0 and int(eff_steps) != total_split:
+                _add_conflict(
+                    conflicts,
+                    cid="latent_upscaler_split_steps_mismatch",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"潜空间 Split 步数 S1+S2 ({v_s1}+{v_s2}={total_split}) 与采样步数 (`--steps {int(eff_steps)}`) 不一致。",
+                    fix_label=f"步数设为 {total_split}",
+                    fix_patch={"steps": total_split},
+                )
+        parts.append(f"{v_s1}+{v_s2}")
+        if split_sigma is not None:
+            ss = float(split_sigma)
+            if not (0.0 < ss < 1.0):
+                _add_conflict(
+                    conflicts,
+                    cid="latent_upscaler_invalid_split_sigma",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message="Split 分界噪声 `split=<sigma>` 必须在 (0, 1) 范围内。",
+                    fix_label="清空手动阈值",
+                    fix_patch={"latent_upscaler_split_sigma": None},
+                )
+            else:
+                parts.append(f"split={ss:g}")
+    elif lu_mode == "refine":
+        dn = float(denoise if denoise is not None else 0.45)
+        if not (0.0 < dn <= 1.0):
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_invalid_denoise",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message="后段潜空间精修强度 `denoise` 必须在 (0, 1] 范围内（建议 0.35~0.55）。",
+                fix_label="设为 0.45",
+                fix_patch={"latent_upscaler_denoise": 0.45},
+            )
+            dn = 0.45
+        parts.append(f"denoise={dn:g}")
+    else:
+        # upscale_only mode: no :<S1>+<S2> and no :denoise=; upstream rejects --dwd-adapter here
+        if has_dwd:
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_upscale_only_dwd_mutex",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message="纯潜空间直放 (`upscale_only` 模式) 与 pi-H3 DWD 适配器互斥，请改用 Split 模式或关闭 DWD。",
+                fix_label="切回 Split 模式",
+                fix_patch={"latent_upscaler_mode": "split"},
+            )
+
+    sz_raw = (size or "").strip().lower()
+    sc_val = float(scale if scale and scale > 0 else 2.0)
+    if sz_raw:
+        m_sz = re.fullmatch(r"(\d+)x(\d+)", sz_raw)
+        sz_w = int(m_sz.group(1)) if m_sz else 0
+        sz_h = int(m_sz.group(2)) if m_sz else 0
+        if not m_sz or sz_w <= 0 or sz_h <= 0 or (sz_w % 32) != 0 or (sz_h % 32) != 0:
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_invalid_size",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message=f"潜空间超分目标分辨率 `{sz_raw}` 无效，宽高必须为正整数且均为 32 的倍数（示例 `1920x1088`）。",
+                fix_label="改用 2× 倍率",
+                fix_patch={"latent_upscaler_size": ""},
+            )
+        else:
+            parts.append(f"size={sz_raw}")
+    else:
+        if sc_val <= 1.0 or sc_val > 4.0:
+            _add_conflict(
+                conflicts,
+                cid="latent_upscaler_invalid_scale",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message="潜空间超分倍率必须在 (1, 4] 范围内（常用 2×）。",
+                fix_label="设为 2×",
+                fix_patch={"latent_upscaler_scale": 2.0},
+            )
+            sc_val = 2.0
+        elif abs(sc_val - 2.0) > 1e-3:
+            parts.append(f"x{sc_val:g}")
+
+    return ":".join(parts), {
+        "scale": sc_val,
+        "size": sz_raw,
+        "mode": lu_mode,
+        "s1": v_s1,
+        "s2": v_s2,
+    }
+
+
+def _build_controlnet_cli_args(
+    *,
+    controlnet: str,
+    control_media: str,
+    strength: float,
+    start: float,
+    end: float,
+    scan: dict[str, Any],
+    doc: dict[str, Any],
+    conflicts: list[dict[str, Any]],
+    is_preview: bool,
+    effective_ckpt: str,
+    dit_quant: str,
+    lora_mode: str,
+    extra_loras: list[dict[str, Any]] | None,
+    step_cache: str,
+    ref_cache: str,
+    eff_ref_tokens: str,
+    use_window: bool,
+    submode: str,
+    is_remake: bool,
+) -> tuple[str, str]:
+    """Builds validated `--controlnet` + `--control` args for MiniMax-H3 Fun ControlNet (tela v0.5.20+)."""
+    cn_raw = (controlnet or "off").strip()
+    cn_low = cn_raw.lower()
+    media_raw = (control_media or "").strip()
+    if cn_low in ("", "off", "none") and not media_raw:
+        return "", ""
+
+    tela_ver = str(doc.get("tela_version") or "")
+    caps = doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else compute_tela_capabilities(tela_ver, probe_cli=True)
+    if not caps.get("controlnet"):
+        _add_conflict(
+            conflicts,
+            cid="controlnet_requires_0520",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"H3 结构控制 (`--controlnet` + `--control`) 需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}）。",
+            fix_label="关闭 ControlNet",
+            fix_patch={"controlnet": "off", "control_media": ""},
+        )
+
+    cn_list = scan.get("available_controlnets") or []
+    matched: dict[str, Any] = {}
+    if cn_low not in ("", "off", "none", "auto", "default", "union", "union-v2"):
+        for c in cn_list:
+            fn = str(c.get("filename") or "")
+            if fn and (cn_low == fn.lower() or cn_low == Path(fn).name.lower()):
+                matched = c
+                break
+    elif cn_list:
+        ranked = sorted(
+            cn_list,
+            key=lambda x: (
+                0 if x.get("compatible", True) else 1,
+                0 if str(x.get("variant") or "") == "union_v2" else 1,
+                0 if str(x.get("precision") or "") == "int8" else 1,
+            ),
+        )
+        matched = ranked[0]
+
+    if matched:
+        if matched.get("compatible") is False:
+            _add_conflict(
+                conflicts,
+                cid="controlnet_incompatible_ckpt",
+                layer="L0",
+                severity="error",
+                hard=True,
+                message=f"ControlNet 权重 `{matched.get('filename')}` 缺少官方 `adaln_basis` / 裁剪结构，不支持当前 H3 管线。",
+                fix_label="关闭 ControlNet",
+                fix_patch={"controlnet": "off", "control_media": ""},
+            )
+        if matched.get("from_fallback") or ("/" in str(matched.get("filename") or "")):
+            cn_tok = str(matched.get("abs_path") or matched["filename"]).replace("\\", "/")
+        else:
+            cn_tok = str(matched["filename"]).replace("\\", "/")
+    else:
+        cn_tok = "" if cn_low in ("", "off", "none", "auto", "default", "union", "union-v2") else cn_raw.replace("\\", "/")
+        if caps.get("controlnet") and not (cn_tok and Path(cn_tok).is_file()):
+            _add_conflict(
+                conflicts,
+                cid="controlnet_ckpt_missing",
+                layer="L1",
+                severity="error",
+                hard=True,
+                message="未检测到 H3 Fun ControlNet-Union v2 权重（`models/model_patches/`），请先在「模型管家」下载。",
+                fix_label="关闭 ControlNet",
+                fix_patch={"controlnet": "off"},
+            )
+        if not cn_tok:
+            cn_tok = "auto"
+
+    if not media_raw and not is_preview:
+        _add_conflict(
+            conflicts,
+            cid="controlnet_media_missing",
+            layer="L1",
+            severity="error",
+            hard=True,
+            message="已启用 ControlNet，但未上传骨骼/深度/Canny 控制参考媒体 (`--control`)。",
+        )
+
+    ckpt_prec = infer_ckpt_precision(effective_ckpt)
+    dq = (dit_quant or "auto").strip().lower()
+    if ckpt_prec in ("int4", "nvfp4", "nvfp4a8") or dq in ("int4", "w4a4", "w4a8", "nvfp4", "nvfp4a8"):
+        _add_conflict(
+            conflicts,
+            cid="controlnet_dit_precision_incompatible",
+            layer="L2",
+            severity="error",
+            hard=True,
+            message=f"H3 ControlNet 目前仅支持 INT8 / BF16 底座（当前主模型/量化为 `{dq if dq != 'auto' else ckpt_prec}`，不支持 INT4/NVFP4）。",
+            fix_label="自动选 INT8 底座",
+            fix_patch={"checkpoint": "auto", "dit_quant": "auto"},
+        )
+
+    if is_remake:
+        _add_conflict(
+            conflicts,
+            cid="controlnet_remake_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 不支持 Viggle `--remake` 模式，请切回 Ref2VA / H3 引擎。",
+            fix_label="关闭 ControlNet",
+            fix_patch={"controlnet": "off", "control_media": ""},
+        )
+    if submode == "inpaint":
+        _add_conflict(
+            conflicts,
+            cid="controlnet_inpaint_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 与局部重绘 (`--canvas`/`--mask`/`--facefix`) 引擎级互斥。",
+            fix_label="关闭 ControlNet",
+            fix_patch={"controlnet": "off", "control_media": ""},
+        )
+    if use_window:
+        _add_conflict(
+            conflicts,
+            cid="controlnet_window_mutex",
+            layer="L4",
+            severity="error",
+            hard=True,
+            message="ControlNet 暂不支持长视频分窗 (MultiDiffusion)，请将时长/分辨率控制在单次直出范围，或关闭分窗。",
+            fix_label="关闭分窗 (单次直出)",
+            fix_patch={"window_mode": "off"},
+        )
+    if (step_cache or "off").strip().lower() != "off":
+        _add_conflict(
+            conflicts,
+            cid="controlnet_step_cache_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 与步间缓存 (`--step-cache`) 互斥，请关闭步间缓存。",
+            fix_label="关闭步间缓存",
+            fix_patch={"step_cache": "off"},
+        )
+    if (ref_cache or "off").strip().lower() != "off":
+        _add_conflict(
+            conflicts,
+            cid="controlnet_ref_cache_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 与参考注意力缓存 (`--ref-cache`) 互斥。",
+            fix_label="关闭参考缓存",
+            fix_patch={"ref_cache": "off"},
+        )
+    if eff_ref_tokens == "codec":
+        _add_conflict(
+            conflicts,
+            cid="controlnet_codec_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 与 CodecOPSD (`--ref-tokens codec` / `:ref` LoRA) 互斥，请改回 `full`。",
+            fix_label="参考 Token 切回 full",
+            fix_patch={"ref_tokens": "full", "use_codecopsd": False},
+        )
+    elif (eff_ref_tokens or "").startswith("pcrg"):
+        _add_conflict(
+            conflicts,
+            cid="controlnet_pcrg_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 与 PCRG 参考压缩 (`--ref-tokens pcrg`) 互斥，请改回 `full`。",
+            fix_label="参考 Token 切回 full",
+            fix_patch={"ref_tokens": "full"},
+        )
+    if (lora_mode or "auto").strip().lower() == "ref" or any(
+        str(ex.get("mode") or "").strip().lower() == "ref" for ex in (extra_loras or [])
+    ):
+        _add_conflict(
+            conflicts,
+            cid="controlnet_ref_lora_mutex",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 与 `:ref` LoRA 注入模式互斥，请改用 `auto` 或 `branch`。",
+            fix_label="LoRA 注入切回自动",
+            fix_patch={"lora_mode": "auto"},
+        )
+
+    st = float(strength if strength is not None else 1.0)
+    s0 = float(start if start is not None else 0.0)
+    s1 = float(end if end is not None else 1.0)
+    if not (0.0 < st <= 2.0):
+        _add_conflict(
+            conflicts,
+            cid="controlnet_invalid_strength",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 控制强度应在 (0, 2] 范围内。",
+            fix_label="设为 1.0",
+            fix_patch={"controlnet_strength": 1.0},
+        )
+        st = 1.0
+    if not (0.0 <= s0 <= s1 <= 1.0):
+        _add_conflict(
+            conflicts,
+            cid="controlnet_invalid_range",
+            layer="L3",
+            severity="error",
+            hard=True,
+            message="ControlNet 生效区间 `[start, end]` 必须满足 `0.0 ≤ start ≤ end ≤ 1.0`。",
+            fix_label="重置区间 0~1",
+            fix_patch={"controlnet_start": 0.0, "controlnet_end": 1.0},
+        )
+        s0, s1 = 0.0, 1.0
+
+    if abs(s0) > 1e-4 or abs(s1 - 1.0) > 1e-4:
+        cn_spec = f"{cn_tok}:{st:g}:{s0:g}:{s1:g}"
+    elif abs(st - 1.0) > 1e-4:
+        cn_spec = f"{cn_tok}:{st:g}"
+    else:
+        cn_spec = cn_tok
+    ctrl_spec = media_raw or "<control_media>"
+    return cn_spec, ctrl_spec
+
+
+def _parse_dial_entries(
+    raw_dials: list[Any] | None,
+    *,
+    scan: dict[str, Any],
+    doc: dict[str, Any],
+    conflicts: list[dict[str, Any]],
+) -> list[str]:
+    """Parses & validates H3 Steering Vector `--dial <name|path>[:strength[:hold]]` entries (tela v0.5.20+)."""
+    items = raw_dials or []
+    if not items:
+        return []
+    tela_ver = str(doc.get("tela_version") or "")
+    caps = doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else compute_tela_capabilities(tela_ver, probe_cli=True)
+    dial_list = scan.get("available_dials") or []
+    specs: list[str] = []
+
+    for raw_it in items:
+        hold = False
+        strength = 1.0
+        raw_name = ""
+        if isinstance(raw_it, dict):
+            raw_name = str(raw_it.get("file") or raw_it.get("name") or raw_it.get("path") or "").strip()
+            try:
+                strength = float(raw_it.get("strength", 1.0) if raw_it.get("strength") is not None else 1.0)
+            except (TypeError, ValueError):
+                strength = 1.0
+            hold = bool(raw_it.get("hold", False))
+        else:
+            s = str(raw_it or "").strip()
+            if not s:
+                continue
+            head = s[2:] if (len(s) >= 2 and s[1] == ":" and s[0].isalpha()) else s
+            parts_s = head.split(":")
+            raw_name = (s[:2] + parts_s[0]) if head is not s else parts_s[0]
+            for mod_tok in parts_s[1:]:
+                low_m = mod_tok.strip().lower()
+                if low_m == "hold":
+                    hold = True
+                elif low_m:
+                    try:
+                        strength = float(low_m)
+                    except ValueError:
+                        pass
+        if not raw_name or raw_name.lower() in ("off", "none"):
+            continue
+
+        matched: dict[str, Any] = {}
+        name_low = raw_name.lower()
+        for d in dial_list:
+            fn = str(d.get("filename") or "")
+            if fn and (name_low == fn.lower() or name_low == Path(fn).name.lower() or name_low == Path(fn).stem.lower()):
+                matched = d
+                break
+        if matched:
+            if matched.get("from_fallback") or ("/" in str(matched.get("filename") or "")):
+                cli_tok = str(matched.get("abs_path") or matched["filename"]).replace("\\", "/")
+            else:
+                cli_tok = str(matched["filename"]).replace("\\", "/")
+        else:
+            cli_tok = raw_name.replace("\\", "/")
+            if caps.get("dial") and not Path(raw_name).is_file():
+                _add_conflict(
+                    conflicts,
+                    cid="dial_ckpt_missing",
+                    layer="L1",
+                    severity="error",
+                    hard=True,
+                    message=f"未找到特征方向向量 (Dial) 文件：`{raw_name}`（请放在 models/dials/ 或 models/loras/dials/）。",
+                    fix_label="清空 Dial",
+                    fix_patch={"dials": []},
+                )
+
+        if not math.isfinite(strength) or strength < -5.0 or strength > 5.0:
+            _add_conflict(
+                conflicts,
+                cid="dial_invalid_strength",
+                layer="L3",
+                severity="warn",
+                hard=False,
+                message=f"Dial `{Path(cli_tok).name}` 强度 {strength:g} 超出常见范围 [-5, 5]。",
+            )
+        spec = cli_tok
+        if hold or abs(strength - 1.0) > 1e-4:
+            spec += f":{strength:g}"
+        if hold:
+            spec += ":hold"
+        specs.append(spec)
+
+    if specs and not caps.get("dial"):
+        _add_conflict(
+            conflicts,
+            cid="dial_requires_0520",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"概念特征向量 (`--dial`) 需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}）。",
+            fix_label="清空 Dial",
+            fix_patch={"dials": []},
+        )
+    return specs
+
+
+def _validate_and_format_ref_list(
+    raw_items: list[str],
+    *,
+    conflicts: list[dict[str, Any]],
+    tela_caps: dict[str, Any],
+    tela_ver: str,
+    allow_window: bool = True,
+    is_remake: bool = False,
+    default_size_fn: Any = None,
+) -> list[str]:
+    """Validates `:match` / `:max` / `:w<spec>` / `:prompt` modifiers and formats `--ref` specs."""
+    existing_ids = {c["id"] for c in conflicts}
+    out_specs: list[str] = []
+    mv_win_supported = bool(tela_caps.get("multiref_window_scope", tela_version_at_least(tela_ver, (0, 5, 5))))
+
+    for idx, it in enumerate(raw_items):
+        parsed = _parse_ref_item_modifiers(it)
+        clean_p = parsed["path"]
+        if not clean_p:
+            continue
+        sz_sp = parsed["size_spec"]
+        w_sp = parsed["win_spec"]
+        prompt_only = bool(parsed["prompt_only"])
+
+        if parsed["size_conflict"] and "ref_size_modifier_conflict" not in existing_ids:
+            existing_ids.add("ref_size_modifier_conflict")
+            _add_conflict(
+                conflicts,
+                cid="ref_size_modifier_conflict",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message=f"参考项 `{Path(clean_p).name}` 不能同时设置多个分辨率/自适应后缀（如 `:match` 与 `:0.5mp` 互斥）。",
+            )
+
+        is_aud = _is_audio_path(clean_p)
+        is_vid = _is_video_path(clean_p)
+        if is_aud:
+            bad_mod = sz_sp or w_sp or (":prompt" if prompt_only else "")
+            if bad_mod:
+                _add_conflict(
+                    conflicts,
+                    cid="audio_ref_scope_stripped",
+                    layer="L3",
+                    severity="warn",
+                    hard=False,
+                    message=f"音频参考 `{Path(clean_p).name}` 仅支持裸路径，不支持 `{bad_mod}` 后缀，已自动去除。",
+                )
+            out_specs.append(clean_p)
+            continue
+
+        if sz_sp in ("match", "max"):
+            if is_vid and "ref_match_max_image_only" not in existing_ids:
+                existing_ids.add("ref_match_max_image_only")
+                _add_conflict(
+                    conflicts,
+                    cid="ref_match_max_image_only",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"自适应分辨率后缀 `:{sz_sp}` 仅适用于图片参考，视频参考请使用固定分辨率或像素上限。",
+                )
+            elif not tela_caps.get("ref_match_max") and "ref_match_max_requires_0520" not in existing_ids:
+                existing_ids.add("ref_match_max_requires_0520")
+                _add_conflict(
+                    conflicts,
+                    cid="ref_match_max_requires_0520",
+                    layer="L0",
+                    severity="error",
+                    hard=True,
+                    message=f"参考项自适应分辨率 `:{sz_sp}` 需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}）。",
+                )
+
+        if prompt_only:
+            if not tela_caps.get("ref_prompt_only") and "ref_prompt_only_requires_0520" not in existing_ids:
+                existing_ids.add("ref_prompt_only_requires_0520")
+                _add_conflict(
+                    conflicts,
+                    cid="ref_prompt_only_requires_0520",
+                    layer="L0",
+                    severity="error",
+                    hard=True,
+                    message=f"纯提示词参考模式 `:prompt`（不送入潜空间）需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}）。",
+                )
+            elif is_remake and "ref_prompt_remake_mutex" not in existing_ids:
+                existing_ids.add("ref_prompt_remake_mutex")
+                _add_conflict(
+                    conflicts,
+                    cid="ref_prompt_remake_mutex",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message="Viggle `--remake` 模式禁止在 `--ref` 中使用 `:prompt` 后缀。",
+                )
+
+        if w_sp:
+            if not allow_window:
+                w_sp = ""
+            elif not parsed["win_valid"] and "invalid_ref_window_scope" not in existing_ids:
+                existing_ids.add("invalid_ref_window_scope")
+                _add_conflict(
+                    conflicts,
+                    cid="invalid_ref_window_scope",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"窗口作用域 `:w` 格式无效：`{w_sp}`（示例 `:w0`、`:w0-2`、`:w0,2`）。",
+                )
+            elif not mv_win_supported and "ref_window_scope_requires_055" not in existing_ids:
+                existing_ids.add("ref_window_scope_requires_055")
+                _add_conflict(
+                    conflicts,
+                    cid="ref_window_scope_requires_055",
+                    layer="L0",
+                    severity="error",
+                    hard=True,
+                    message=f"参考项作用域 `:{w_sp}` 需 tela v0.5.5+（当前为 tela {tela_ver}）。",
+                )
+
+        default_sz = ""
+        if (not is_vid) and default_size_fn is not None:
+            default_sz = str(default_size_fn(idx) or "")
+        out_specs.append(
+            _format_ref_spec_with_modifiers(
+                clean_p,
+                size_spec=sz_sp or default_sz,
+                win_spec=w_sp,
+                prompt_only=prompt_only,
+            )
+        )
+    return out_specs
 
 
 def compile_video_plan(
@@ -5677,7 +6853,11 @@ def compile_video_plan(
         tela_version=tela_ver,
     )
     has_dwd = bool(resolved_dwd)
-    prefer_prec = "int8" if has_dwd else ""
+    has_cn_vid = (
+        (getattr(req, "controlnet", "off") or "off").strip().lower() not in ("", "off", "none")
+        or bool((getattr(req, "control_media", "") or "").strip())
+    )
+    prefer_prec = "int8" if (has_dwd or has_cn_vid) else ""
 
     effective_ckpt, effective_lora = resolve_auto_checkpoint_and_lora(
         models_dir,
@@ -6248,6 +7428,19 @@ def compile_video_plan(
         spill_dir_supported=bool(tela_caps_vid.get("spill_dir", False)),
     )
 
+    srr_vid = (getattr(req, "spark_reblock_reuse", "on") or "on").strip().lower()
+    if srr_vid == "off" and not tela_caps_vid.get("spark_reblock_reuse"):
+        _add_conflict(
+            conflicts,
+            cid="spark_reblock_reuse_requires_0520",
+            layer="L0",
+            severity="warn",
+            hard=False,
+            message=f"`--spark-reblock-reuse off` 需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}），本次将忽略该开关。",
+            fix_label="切回自动复用 (on)",
+            fix_patch={"spark_reblock_reuse": "on"},
+        )
+
     flags = select_quant_and_lora_flags(
         effective_ckpt,
         effective_lora,
@@ -6293,6 +7486,8 @@ def compile_video_plan(
         cli_audio_vae=cli_avae,
         skip_auto_vram_cap=not bool(vplan["vram_budget"]),
         ram_budget_flags=ram_flags_vid,
+        spark_reblock_reuse=srr_vid,
+        tela_caps=tela_caps_vid,
     )
 
     # P0-3: when ComfyUI fallback roots exist, omit `--models` so tela keeps discovering
@@ -6391,42 +7586,35 @@ def compile_video_plan(
             cmd += ["--facefix"]
         if img_refs:
             mp_cap = "0.92mp" if len(img_refs) <= 2 else "0.5mp"
-            for ip in img_refs:
-                cmd += ["--ref", f"{ip}:{mp_cap}"]
-        for vp in vid_refs:
-            cmd += ["--ref", vp]
-        for ap in aud_refs:
-            cmd += ["--ref", ap]
+            for rspec in _validate_and_format_ref_list(
+                img_refs,
+                conflicts=conflicts,
+                tela_caps=tela_caps_vid,
+                tela_ver=tela_ver,
+                allow_window=True,
+                default_size_fn=lambda _: mp_cap,
+            ):
+                cmd += ["--ref", rspec]
+        for rspec in _validate_and_format_ref_list(
+            vid_refs + aud_refs,
+            conflicts=conflicts,
+            tela_caps=tela_caps_vid,
+            tela_ver=tela_ver,
+            allow_window=True,
+        ):
+            cmd += ["--ref", rspec]
     elif submode == "multiref":
         ordered = img_refs + vid_refs + aud_refs
         mp_cap = "0.92mp" if len(img_refs) <= 2 else "0.5mp"
-        for it in ordered:
-            clean_p, sz_sp, w_sp, _ = _split_ref_item_spec(it)
-            if _is_audio_path(it):
-                # Audio refs accept a bare path only (render_spec.cpp): any :size or
-                # :window suffix would corrupt the spec, so strip it and warn.
-                if sz_sp or w_sp:
-                    _add_conflict(
-                        conflicts,
-                        cid="audio_ref_scope_stripped",
-                        layer="L3",
-                        severity="warn",
-                        hard=False,
-                        message=f"音频参考 `{Path(clean_p).name}` 不支持 `:{sz_sp or w_sp}` 作用域后缀，已自动去除。",
-                    )
-                cmd += ["--ref", clean_p]
-            elif _is_video_path(it):
-                spec = clean_p
-                if sz_sp:
-                    spec += f":{sz_sp}"
-                if w_sp:
-                    spec += f":{w_sp}"
-                cmd += ["--ref", spec]
-            else:
-                spec = f"{clean_p}:{sz_sp or mp_cap}"
-                if w_sp:
-                    spec += f":{w_sp}"
-                cmd += ["--ref", spec]
+        for rspec in _validate_and_format_ref_list(
+            ordered,
+            conflicts=conflicts,
+            tela_caps=tela_caps_vid,
+            tela_ver=tela_ver,
+            allow_window=True,
+            default_size_fn=lambda _: mp_cap,
+        ):
+            cmd += ["--ref", rspec]
     elif submode == "shots":
         if req.first_frame.strip():
             cmd += ["--first-frame", req.first_frame.strip()]
@@ -6435,7 +7623,15 @@ def compile_video_plan(
         cmd += ["--shots", shots_arg]
     else:
         if img_refs:
-            cmd += ["--ref", f"{img_refs[0]}:0.92mp"]
+            for rspec in _validate_and_format_ref_list(
+                img_refs[:1],
+                conflicts=conflicts,
+                tela_caps=tela_caps_vid,
+                tela_ver=tela_ver,
+                allow_window=True,
+                default_size_fn=lambda _: "0.92mp",
+            ):
+                cmd += ["--ref", rspec]
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
@@ -6457,7 +7653,7 @@ def compile_video_plan(
         doc=doc,
         conflicts=conflicts,
     )
-    if submode == "shots" and len(norm_shots) > 1 and upscaler_spec:
+    if submode == "shots" and len(norm_shots) > 1 and upscaler_spec and not tela_caps_vid.get("shots_upscaler_fixed"):
         _add_conflict(
             conflicts,
             cid="shots_chained_upscaler_compound",
@@ -6468,14 +7664,121 @@ def compile_video_plan(
             fix_label="关闭串联超分",
             fix_patch={"upscaler": "off"},
         )
-    if upscaler_spec:
+    vid_default_steps = _infer_default_total_steps(
+        effective_ckpt,
+        effective_lora,
+        req_sampler_in,
+        infer_lora_family(effective_lora),
+    )
+    lu_spec, lu_meta = _build_latent_upscaler_cli_spec(
+        latent_upscaler=getattr(req, "latent_upscaler", "off"),
+        mode=str(getattr(req, "latent_upscaler_mode", "split") or "split"),
+        s1=int(getattr(req, "latent_upscaler_s1", 0) or 0),
+        s2=int(getattr(req, "latent_upscaler_s2", 0) or 0),
+        split_sigma=getattr(req, "latent_upscaler_split_sigma", None),
+        denoise=float(getattr(req, "latent_upscaler_denoise", 0.45) if getattr(req, "latent_upscaler_denoise", None) is not None else 0.45),
+        scale=float(getattr(req, "latent_upscaler_scale", 2.0) or 2.0),
+        size=str(getattr(req, "latent_upscaler_size", "") or ""),
+        scan=scan_vid,
+        doc=doc,
+        conflicts=conflicts,
+        submode=submode,
+        eff_steps=req_steps_in,
+        valid_knots=valid_knots,
+        default_total_steps=vid_default_steps,
+        has_dwd=has_dwd,
+        has_pixel_upscaler=bool(upscaler_spec),
+        is_remake=False,
+        denoise_val=denoise_val,
+        audio_arg=audio_arg,
+    )
+    chained_two_pass = bool(lu_spec and upscaler_spec)
+    if upscaler_spec and not chained_two_pass:
         cmd += ["--upscaler", upscaler_spec]
+    if lu_spec:
+        cmd += ["--latent-upscaler", lu_spec]
+    cn_spec, ctrl_spec = _build_controlnet_cli_args(
+        controlnet=getattr(req, "controlnet", "off"),
+        control_media=getattr(req, "control_media", ""),
+        strength=float(getattr(req, "controlnet_strength", 1.0) if getattr(req, "controlnet_strength", None) is not None else 1.0),
+        start=float(getattr(req, "controlnet_start", 0.0) if getattr(req, "controlnet_start", None) is not None else 0.0),
+        end=float(getattr(req, "controlnet_end", 1.0) if getattr(req, "controlnet_end", None) is not None else 1.0),
+        scan=scan_vid,
+        doc=doc,
+        conflicts=conflicts,
+        is_preview=is_preview,
+        effective_ckpt=effective_ckpt,
+        dit_quant=req.dit_quant,
+        lora_mode=req.lora_mode,
+        extra_loras=vid_extra_loras,
+        step_cache=req.step_cache,
+        ref_cache=req.ref_cache,
+        eff_ref_tokens="full",
+        use_window=use_window,
+        submode=submode,
+        is_remake=False,
+    )
+    if cn_spec:
+        cmd += ["--controlnet", cn_spec]
+    if ctrl_spec:
+        cmd += ["--control", ctrl_spec]
+    dial_specs = _parse_dial_entries(getattr(req, "dials", None), scan=scan_vid, doc=doc, conflicts=conflicts)
+    for ds in dial_specs:
+        cmd += ["--dial", ds]
     cmd += extra_tokens
     if "--preview" not in cmd:
         cmd += ["--preview", "on"]
     if submode != "shots":
         cmd += ["--prompt", prompt_arg]
-    cmd += ["-o", out_path_str]
+
+    stage_sizes = _compute_pipeline_stage_sizes(
+        target_size,
+        latent_upscaler_spec=lu_spec,
+        latent_scale=float(lu_meta.get("scale") or 2.0),
+        upscaler_spec=upscaler_spec,
+        upscaler_scale=float(getattr(req, "upscaler_scale", 2.0) or 2.0),
+        upscaler_family=upscaler_fam,
+    )
+    post_upscale_cmd: list[str] = []
+    stage2_tmp_path = ""
+    if chained_two_pass:
+        if max(stage_sizes["final_w"], stage_sizes["final_h"]) > 3840:
+            _add_conflict(
+                conflicts,
+                cid="chained_lu_upscaler_highres_warn",
+                layer="L5",
+                severity="warn",
+                hard=False,
+                message=f"同时开启潜空间二采与像素超分后最终分辨率达 {stage_sizes['final_size']}（超过 4K），显存占用与耗时较高，建议原画布选择 0.5MP 或 480p 起步。",
+            )
+        if is_preview:
+            stage2_tmp_path = "<stage2_latent_out.mp4>"
+        else:
+            _out_p = Path(out_path_str)
+            stage2_tmp_path = str(_out_p.with_name(f"{_out_p.stem}_stage2_tmp{_out_p.suffix or '.mp4'}"))
+        cmd += ["-o", stage2_tmp_path]
+        post_upscale_cmd = _build_chained_post_upscale_cmd(
+            stage2_in_str=stage2_tmp_path,
+            final_out_str=out_path_str,
+            upscaler_spec=upscaler_spec,
+            models_args=vid_models_args,
+            doc=doc,
+            cfg=cfg,
+            vram_budget=vplan["vram_budget"],
+            ram_flags=ram_flags_vid,
+            gpu_limit=gpu_limit,
+            crf=int(req.crf if req.crf is not None else 16),
+            pix_fmt=str(req.pix_fmt or "yuv420p"),
+        )
+        cmd_display_vid = (
+            f"# [阶段 1/2 · 一采 + 潜空间二采 (SelfLift) → {stage_sizes['stage2_size']}]\n"
+            f"{_format_cmd_display(cmd)}\n"
+            f"# [阶段 2/2 · 像素后处理超分 → {stage_sizes['final_size']}]\n"
+            f"{_format_cmd_display(post_upscale_cmd)}"
+        )
+    else:
+        cmd += ["-o", out_path_str]
+        cmd_display_vid = _format_cmd_display(cmd)
 
     model_conflicts: list[dict[str, Any]] = []
     _add_model_readiness(model_conflicts, scan_vid, req, effective_ckpt, prefer_role, effective_lora)
@@ -6486,7 +7789,9 @@ def compile_video_plan(
     return {
         "ok": not has_errors,
         "cmd": cmd,
-        "cmd_display": _format_cmd_display(cmd),
+        "post_upscale_cmd": post_upscale_cmd,
+        "stage2_tmp_path": stage2_tmp_path,
+        "cmd_display": cmd_display_vid,
         "effective": {
             "checkpoint": effective_ckpt,
             "ckpt_role": infer_ckpt_role(effective_ckpt),
@@ -6500,6 +7805,9 @@ def compile_video_plan(
             "shots_follow_first": follow_first,
             "refmods": [rm["spec"] for rm in refmod_entries],
             "size": target_size,
+            "stage2_size": stage_sizes["stage2_size"],
+            "final_size": stage_sizes["final_size"],
+            "chained_post_upscaler": chained_two_pass,
             "frames": eff_frames,
             "cfg": eff_cfg,
             "use_window": use_window,
@@ -6511,8 +7819,14 @@ def compile_video_plan(
             "audio_arg": audio_arg,
             "ref_cache": req.ref_cache,
             "attn_quant": req.attn_quant,
+            "spark_reblock_reuse": srr_vid,
             "upscaler": upscaler_spec,
             "upscaler_family": upscaler_fam,
+            "latent_upscaler": lu_spec,
+            "latent_upscaler_scale": float(lu_meta.get("scale") or 2.0) if lu_spec else 1.0,
+            "controlnet": cn_spec,
+            "control": ctrl_spec,
+            "dials": dial_specs,
             "gpu_limit": gpu_limit,
             "gpu_device": int(doc.get("gpu_device") or 0),
             "gpu_count": int(doc.get("gpu_count") or 1),
@@ -6572,12 +7886,17 @@ def compile_swap_plan(
     frames = max(1, int(round(clip_dur * 24.0))) if is_remake else seconds_to_h3_frames(clip_dur)
 
     prefer_role = "remake_edit" if swap_engine == "viggle_edit" else ("remake_swap" if swap_engine == "viggle_swap" else "ref2va")
+    has_cn_swap = (
+        (getattr(req, "controlnet", "off") or "off").strip().lower() not in ("", "off", "none")
+        or bool((getattr(req, "control_media", "") or "").strip())
+    )
     final_ckpt, final_lora = resolve_auto_checkpoint_and_lora(
         models_dir,
         req.checkpoint,
         "none" if is_remake else req.lora,
         prefer_role,
         gpu_cc=gpu_cc,
+        prefer_precision=("int8" if has_cn_swap and not is_remake else ""),
         allow_missing_for_preview=is_preview,
         extra_roots=extra_roots,
         tela_version=tela_ver,
@@ -6937,7 +8256,7 @@ def compile_swap_plan(
                     layer="L0",
                     severity="warn",
                     hard=False,
-                    message="当前 Windows 版 tela 引擎未内置 CodecOPSD 码流分析器 (codec_gazer=false)，已自动回退 full；建议改用 `--ref-cache auto` 获取 1.45× 加速。",
+                    message="当前 tela 引擎未启用 CodecOPSD 码流分析器 (codec_gazer=false)，已自动回退 full；建议改用 `--ref-cache auto` 获取 1.45× 加速。",
                     fix_label="改用 DnA 参考缓存 (auto)",
                     fix_patch={"ref_tokens": "full", "ref_cache": "auto"},
                 )
@@ -7049,6 +8368,18 @@ def compile_swap_plan(
         ram_budget_supported=bool(tela_caps_swap.get("ram_budget", False)),
         spill_dir_supported=bool(tela_caps_swap.get("spill_dir", False)),
     )
+    srr_swap = (getattr(req, "spark_reblock_reuse", "on") or "on").strip().lower()
+    if srr_swap == "off" and not tela_caps_swap.get("spark_reblock_reuse"):
+        _add_conflict(
+            conflicts,
+            cid="spark_reblock_reuse_requires_0520",
+            layer="L0",
+            severity="warn",
+            hard=False,
+            message=f"`--spark-reblock-reuse off` 需 tela v0.5.20+（当前为 tela {tela_ver or '未知'}），本次将忽略该开关。",
+            fix_label="切回自动复用 (on)",
+            fix_patch={"spark_reblock_reuse": "on"},
+        )
 
     flags = select_quant_and_lora_flags(
         final_ckpt,
@@ -7095,6 +8426,8 @@ def compile_swap_plan(
         cli_audio_vae=cli_swap_avae,
         skip_auto_vram_cap=not bool(vplan["vram_budget"]),
         ram_budget_flags=ram_flags_swap,
+        spark_reblock_reuse=srr_swap,
+        tela_caps=tela_caps_swap,
     )
 
     # P0-3: keep ComfyUI fallback discovery alive by omitting `--models` when
@@ -7137,18 +8470,30 @@ def compile_swap_plan(
     for rm in refmod_entries:
         cmd += ["--refmod", rm["spec"]]
 
+    swap_raw_refs = ([role_ref] if role_ref else []) + extra_imgs
     if is_remake:
         # Official Viggle Remake `--remake on`: guide first, then optional raw PNG sheets (0 raw sheets OK if visual RefMod present)
         cmd += ["--ref", guide_ref_spec]
-        if role_ref:
-            cmd += ["--ref", role_ref]
-        for ep in extra_imgs:
-            cmd += ["--ref", ep]
+        for rspec in _validate_and_format_ref_list(
+            swap_raw_refs,
+            conflicts=conflicts,
+            tela_caps=tela_caps_swap,
+            tela_ver=tela_ver,
+            allow_window=False,
+            is_remake=True,
+        ):
+            cmd += ["--ref", rspec]
     else:
-        if role_ref:
-            cmd += ["--ref", f"{role_ref}:{img_cap}"]
-        for ep in extra_imgs:
-            cmd += ["--ref", f"{ep}:0.5mp"]
+        for rspec in _validate_and_format_ref_list(
+            swap_raw_refs,
+            conflicts=conflicts,
+            tela_caps=tela_caps_swap,
+            tela_ver=tela_ver,
+            allow_window=True,
+            is_remake=False,
+            default_size_fn=(lambda idx: img_cap if (role_ref and idx == 0) else "0.5mp"),
+        ):
+            cmd += ["--ref", rspec]
         cmd += ["--ref", guide_ref_spec]
 
     cmd += [
@@ -7201,12 +8546,121 @@ def compile_swap_plan(
         doc=doc,
         conflicts=conflicts,
     )
-    if upscaler_spec:
+    swap_default_steps = _infer_default_total_steps(
+        final_ckpt,
+        final_lora,
+        req.sampler,
+        infer_lora_family(final_lora),
+        is_remake=is_remake,
+    )
+    lu_spec_sw, lu_meta_sw = _build_latent_upscaler_cli_spec(
+        latent_upscaler=getattr(req, "latent_upscaler", "off"),
+        mode=str(getattr(req, "latent_upscaler_mode", "split") or "split"),
+        s1=int(getattr(req, "latent_upscaler_s1", 0) or 0),
+        s2=int(getattr(req, "latent_upscaler_s2", 0) or 0),
+        split_sigma=getattr(req, "latent_upscaler_split_sigma", None),
+        denoise=float(getattr(req, "latent_upscaler_denoise", 0.45) if getattr(req, "latent_upscaler_denoise", None) is not None else 0.45),
+        scale=float(getattr(req, "latent_upscaler_scale", 2.0) or 2.0),
+        size=str(getattr(req, "latent_upscaler_size", "") or ""),
+        scan=scan_rm,
+        doc=doc,
+        conflicts=conflicts,
+        submode=swap_engine,
+        eff_steps=0 if is_remake else int(req.steps or 0),
+        valid_knots=valid_knots,
+        default_total_steps=swap_default_steps,
+        has_dwd=False,
+        has_pixel_upscaler=bool(upscaler_spec),
+        is_remake=is_remake,
+        denoise_val=1.0,
+        audio_arg=eff_audio,
+    )
+    chained_two_pass_sw = bool(lu_spec_sw and upscaler_spec)
+    if upscaler_spec and not chained_two_pass_sw:
         cmd += ["--upscaler", upscaler_spec]
+    if lu_spec_sw:
+        cmd += ["--latent-upscaler", lu_spec_sw]
+    cn_spec_sw, ctrl_spec_sw = _build_controlnet_cli_args(
+        controlnet=getattr(req, "controlnet", "off"),
+        control_media=getattr(req, "control_media", ""),
+        strength=float(getattr(req, "controlnet_strength", 1.0) if getattr(req, "controlnet_strength", None) is not None else 1.0),
+        start=float(getattr(req, "controlnet_start", 0.0) if getattr(req, "controlnet_start", None) is not None else 0.0),
+        end=float(getattr(req, "controlnet_end", 1.0) if getattr(req, "controlnet_end", None) is not None else 1.0),
+        scan=scan_rm,
+        doc=doc,
+        conflicts=conflicts,
+        is_preview=is_preview,
+        effective_ckpt=final_ckpt,
+        dit_quant=req.dit_quant,
+        lora_mode=req.lora_mode,
+        extra_loras=swap_extra_loras,
+        step_cache="off" if is_remake else req.step_cache,
+        ref_cache=req.ref_cache,
+        eff_ref_tokens=eff_ref_tokens,
+        use_window=use_window,
+        submode=swap_engine,
+        is_remake=is_remake,
+    )
+    if cn_spec_sw:
+        cmd += ["--controlnet", cn_spec_sw]
+    if ctrl_spec_sw:
+        cmd += ["--control", ctrl_spec_sw]
+    dial_specs_sw = _parse_dial_entries(getattr(req, "dials", None), scan=scan_rm, doc=doc, conflicts=conflicts)
+    for ds in dial_specs_sw:
+        cmd += ["--dial", ds]
     cmd += extra_tokens
     if "--preview" not in cmd:
         cmd += ["--preview", "on"]
-    cmd += ["--prompt", prompt_arg, "-o", out_path_str]
+    cmd += ["--prompt", prompt_arg]
+
+    stage_sizes_sw = _compute_pipeline_stage_sizes(
+        target_size,
+        latent_upscaler_spec=lu_spec_sw,
+        latent_scale=float(lu_meta_sw.get("scale") or 2.0),
+        upscaler_spec=upscaler_spec,
+        upscaler_scale=float(getattr(req, "upscaler_scale", 2.0) or 2.0),
+        upscaler_family=upscaler_fam,
+    )
+    post_upscale_cmd_sw: list[str] = []
+    stage2_tmp_path_sw = ""
+    if chained_two_pass_sw:
+        if max(stage_sizes_sw["final_w"], stage_sizes_sw["final_h"]) > 3840:
+            _add_conflict(
+                conflicts,
+                cid="chained_lu_upscaler_highres_warn",
+                layer="L5",
+                severity="warn",
+                hard=False,
+                message=f"同时开启潜空间二采与像素超分后最终分辨率达 {stage_sizes_sw['final_size']}（超过 4K），显存占用与耗时较高，建议原画布选择 0.5MP 或 480p 起步。",
+            )
+        if is_preview:
+            stage2_tmp_path_sw = "<stage2_latent_out.mp4>"
+        else:
+            _out_sw = Path(out_path_str)
+            stage2_tmp_path_sw = str(_out_sw.with_name(f"{_out_sw.stem}_stage2_tmp{_out_sw.suffix or '.mp4'}"))
+        cmd += ["-o", stage2_tmp_path_sw]
+        post_upscale_cmd_sw = _build_chained_post_upscale_cmd(
+            stage2_in_str=stage2_tmp_path_sw,
+            final_out_str=out_path_str,
+            upscaler_spec=upscaler_spec,
+            models_args=swap_models_args,
+            doc=doc,
+            cfg=cfg,
+            vram_budget=vplan["vram_budget"],
+            ram_flags=ram_flags_swap,
+            gpu_limit=gpu_limit,
+            crf=int(req.crf if req.crf is not None else 16),
+            pix_fmt=str(req.pix_fmt or "yuv420p"),
+        )
+        cmd_display_sw = (
+            f"# [阶段 1/2 · 一采 + 潜空间二采 (SelfLift) → {stage_sizes_sw['stage2_size']}]\n"
+            f"{_format_cmd_display(cmd)}\n"
+            f"# [阶段 2/2 · 像素后处理超分 → {stage_sizes_sw['final_size']}]\n"
+            f"{_format_cmd_display(post_upscale_cmd_sw)}"
+        )
+    else:
+        cmd += ["-o", out_path_str]
+        cmd_display_sw = _format_cmd_display(cmd)
 
     model_conflicts: list[dict[str, Any]] = []
     _add_model_readiness(model_conflicts, scan_rm, req, final_ckpt, prefer_role, final_lora, use_second_lora=not is_remake)
@@ -7217,7 +8671,9 @@ def compile_swap_plan(
     return {
         "ok": not has_errors,
         "cmd": cmd,
-        "cmd_display": _format_cmd_display(cmd),
+        "post_upscale_cmd": post_upscale_cmd_sw,
+        "stage2_tmp_path": stage2_tmp_path_sw,
+        "cmd_display": cmd_display_sw,
         "effective": {
             "checkpoint": final_ckpt,
             "ckpt_role": infer_ckpt_role(final_ckpt),
@@ -7226,6 +8682,9 @@ def compile_swap_plan(
             "lora_family": infer_lora_family(final_lora),
             "extra_loras": [{"file": x["file"], "strength": x["strength"], "mode": x["mode"]} for x in swap_extra_loras],
             "size": target_size,
+            "stage2_size": stage_sizes_sw["stage2_size"],
+            "final_size": stage_sizes_sw["final_size"],
+            "chained_post_upscaler": chained_two_pass_sw,
             "frames": frames,
             "cfg": eff_cfg,
             "use_window": use_window,
@@ -7235,6 +8694,7 @@ def compile_swap_plan(
             "ref_tokens": eff_ref_tokens,
             "ref_cache": req.ref_cache,
             "attn_quant": req.attn_quant,
+            "spark_reblock_reuse": srr_swap,
             "swap_engine": swap_engine,
             "refmods": [rm["spec"] for rm in refmod_entries],
             "pins": pins_csv,
@@ -7242,6 +8702,11 @@ def compile_swap_plan(
             "guide_mp": guide_mp,
             "upscaler": upscaler_spec,
             "upscaler_family": upscaler_fam,
+            "latent_upscaler": lu_spec_sw,
+            "latent_upscaler_scale": float(lu_meta_sw.get("scale") or 2.0) if lu_spec_sw else 1.0,
+            "controlnet": cn_spec_sw,
+            "control": ctrl_spec_sw,
+            "dials": dial_specs_sw,
             "gpu_limit": gpu_limit,
             "gpu_device": int(doc.get("gpu_device") or 0),
             "gpu_count": int(doc.get("gpu_count") or 1),
@@ -7472,6 +8937,7 @@ def compile_image_plan(
         cli_audio_vae=cli_img_avae,
         skip_auto_vram_cap=not bool(vplan["vram_budget"]),
         ram_budget_flags=ram_flags_img,
+        tela_caps=tela_caps_img,
     )
 
     # P0-3: omit `--models` when ComfyUI fallback roots exist (see compile_video_plan).
@@ -7514,8 +8980,16 @@ def compile_image_plan(
             cmd += ["--facefix"]
     if refs:
         mp_cap = "0.92mp" if len(refs) <= 2 else "0.5mp"
-        for rp in refs:
-            cmd += ["--ref", f"{rp}:{mp_cap}"]
+        for rspec in _validate_and_format_ref_list(
+            refs,
+            conflicts=conflicts,
+            tela_caps=tela_caps_img,
+            tela_ver=tela_ver,
+            allow_window=False,
+            is_remake=False,
+            default_size_fn=lambda _: mp_cap,
+        ):
+            cmd += ["--ref", rspec]
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
@@ -7539,6 +9013,9 @@ def compile_image_plan(
     )
     if upscaler_spec:
         cmd += ["--upscaler", upscaler_spec]
+    dial_specs_img = _parse_dial_entries(getattr(req, "dials", None), scan=scan_img, doc=doc, conflicts=conflicts)
+    for ds in dial_specs_img:
+        cmd += ["--dial", ds]
     cmd += extra_tokens
     if "--preview" not in cmd:
         cmd += ["--preview", "on"]
@@ -7565,6 +9042,7 @@ def compile_image_plan(
             "image_submode": submode,
             "upscaler": upscaler_spec,
             "upscaler_family": upscaler_fam,
+            "dials": dial_specs_img,
             "refmods": [rm["spec"] for rm in refmod_entries],
             "size": size,
             "frames": 1,
@@ -7610,15 +9088,30 @@ def compile_upscale_plan(
         extra_roots=up_extra_roots,
         tela_version=tela_ver,
     )
+    caps_up = doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else compute_tela_capabilities(tela_ver, probe_cli=True)
     conflicts: list[dict[str, Any]] = []
-    if gpu_cc > 0 and gpu_cc < 86:
+    turing_up_ok = _is_gpu_cc_supported(75, tela_version=tela_ver, tela_caps=caps_up)
+    if gpu_cc > 0 and not _is_gpu_cc_supported(gpu_cc, tela_version=tela_ver, tela_caps=caps_up):
+        min_sm = "75" if turing_up_ok else "86"
         _add_conflict(
             conflicts,
             cid="gpu_unsupported",
             layer="L0",
             severity="error",
             hard=True,
-            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。",
+            message=f"当前显卡架构 sm_{gpu_cc} 不受当前 Tela 内核支持（需 sm_{min_sm}+）。",
+        )
+    elif 75 <= gpu_cc < 86:
+        _add_conflict(
+            conflicts,
+            cid="gpu_turing_sm75_advisory",
+            layer="L0",
+            severity="warn",
+            hard=False,
+            message=(
+                f"当前显卡为 Turing 架构 (sm_{gpu_cc})：tela v0.5.20 已新增 Turing 编译与运行时兼容，"
+                "但 GitHub 官方预编译发布包仅含 sm_86/89/120，运行 Turing 需使用含 sm_75 的自编译 tela.exe。"
+            ),
         )
 
     in_raw = (req.input_path or "").strip()
@@ -7665,7 +9158,13 @@ def compile_upscale_plan(
     )
 
     safe_vram_gb = compute_safe_vram_gb(vram_total_gb=vram_gb, vram_free_gb=vram_free_gb)
-    est_gb = 3.0 if upscaler_fam == "relayvsr" else (18.4 if "7b" in (upscaler_spec or up_choice).lower() else 12.0)
+    is_relay_x4 = upscaler_fam == "relayvsr" and (
+        "x4" in (upscaler_spec or up_choice).lower()
+        or "_4x" in (upscaler_spec or up_choice).lower()
+        or abs(float(req.scale or 2.0) - 4.0) < 1e-3
+    )
+    eff_scale = 4.0 if is_relay_x4 else (2.0 if upscaler_fam == "relayvsr" else float(req.scale or 2.0))
+    est_gb = 4.5 if is_relay_x4 else (3.0 if upscaler_fam == "relayvsr" else (18.4 if "7b" in (upscaler_spec or up_choice).lower() else 12.0))
     vram_budget, vram_budget_gb, _, resolved_bmode = _compute_streaming_budget(
         vram_gb,
         safe_vram_gb,
@@ -7676,7 +9175,6 @@ def compile_upscale_plan(
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
         tela_version=tela_ver,
     )
-    caps_up = doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else compute_tela_capabilities(tela_ver, probe_cli=True)
     ram_flags_up = compute_ram_budget_flags(
         cfg,
         ram_budget_supported=bool(caps_up.get("ram_budget", False)),
@@ -7721,7 +9219,7 @@ def compile_upscale_plan(
 
     mode_cn = {"low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")
     summary = (
-        f"独立原生超分 ({upscaler_fam or 'upscaler'} · {float(req.scale or 2.0):g}×)"
+        f"独立原生超分 ({upscaler_fam or 'upscaler'} · {eff_scale:g}×)"
         + (f" · 显存安全线 {vram_budget} ({mode_cn})" if vram_budget else " · 显存全常驻模式")
     )
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
@@ -7735,7 +9233,7 @@ def compile_upscale_plan(
         "effective": {
             "upscaler": upscaler_spec or up_choice,
             "upscaler_family": upscaler_fam,
-            "scale": float(req.scale or 2.0),
+            "scale": eff_scale,
             "vram_budget": vram_budget,
             "gpu_limit": gpu_limit,
             "gpu_device": int(doc.get("gpu_device") or 0),
@@ -8112,6 +9610,7 @@ class RefModBuildReq(BaseModel):
     description: str = ""
     retention: str = "fully_preserved"
     dtype: str = "bf16"  # bf16 | f16 | f32
+    ref_size_mode: str = "1mp"  # 1mp | match | max
 
 
 class DeleteRefModReq(BaseModel):
@@ -8293,6 +9792,7 @@ class ImageGenReq(BaseModel):
     upscaler_interval: int = 15
     upscaler_color_fix: str = "lab"
     upscaler_tile: int = 0
+    dials: list[Any] = []
     extra_args: str = ""
     expert_override: bool = False
 
@@ -8353,6 +9853,7 @@ class VideoGenReq(BaseModel):
     spark_warmup: float | None = None
     spark_min_rows: int | None = None
     spark_topk: float | None = None
+    spark_reblock_reuse: str = "on"  # on | off
     step_cache: str = "off"  # off | tea | taylor | reuse | reuse+tea
     step_cache_thresh: float | None = None
     window_mode: str = "auto"  # auto | off | manual
@@ -8372,6 +9873,20 @@ class VideoGenReq(BaseModel):
     upscaler_interval: int = 15
     upscaler_color_fix: str = "lab"
     upscaler_tile: int = 0
+    latent_upscaler: str = "off"
+    latent_upscaler_mode: str = "split"  # split | refine | upscale_only
+    latent_upscaler_s1: int = 0
+    latent_upscaler_s2: int = 0
+    latent_upscaler_split_sigma: float | None = None
+    latent_upscaler_denoise: float = 0.45
+    latent_upscaler_scale: float = 2.0
+    latent_upscaler_size: str = ""
+    controlnet: str = "off"
+    control_media: str = ""
+    controlnet_strength: float = 1.0
+    controlnet_start: float = 0.0
+    controlnet_end: float = 1.0
+    dials: list[Any] = []
     extra_args: str = ""
     expert_override: bool = False
 
@@ -8429,6 +9944,7 @@ class SwapGenReq(BaseModel):
     spark_tau: float | None = None
     spark_warmup: float | None = None
     spark_min_rows: int | None = None
+    spark_reblock_reuse: str = "on"
     step_cache: str = "off"
     step_cache_thresh: float | None = None
     window_mode: str = "auto"
@@ -8448,6 +9964,20 @@ class SwapGenReq(BaseModel):
     upscaler_interval: int = 15
     upscaler_color_fix: str = "lab"
     upscaler_tile: int = 0
+    latent_upscaler: str = "off"
+    latent_upscaler_mode: str = "split"
+    latent_upscaler_s1: int = 0
+    latent_upscaler_s2: int = 0
+    latent_upscaler_split_sigma: float | None = None
+    latent_upscaler_denoise: float = 0.45
+    latent_upscaler_scale: float = 2.0
+    latent_upscaler_size: str = ""
+    controlnet: str = "off"
+    control_media: str = ""
+    controlnet_strength: float = 1.0
+    controlnet_start: float = 0.0
+    controlnet_end: float = 1.0
+    dials: list[Any] = []
     extra_args: str = ""
     expert_override: bool = False
 
@@ -9013,6 +10543,8 @@ def _preview_render_plan(req: PreviewCmdReq, cfg: dict[str, Any], doc: dict[str,
         ireq = ImageGenReq(**{k: v for k, v in raw.items() if k in ImageGenReq.model_fields})
         plan = compile_image_plan(ireq, cfg, doc, is_preview=True)
     plan.pop("cmd", None)
+    plan.pop("post_upscale_cmd", None)
+    plan.pop("stage2_tmp_path", None)
     plan["readiness"] = _plan_readiness(plan, task_kind)
     return plan
 
@@ -10154,13 +11686,20 @@ def _ensure_download_sdks() -> None:
 
 
 def _is_valid_downloaded_model(file_path: Path, category: str, gpu_cc: int = 0) -> bool:
-    if not file_path.is_file() or file_path.stat().st_size < 5 * 1024 * 1024:
+    min_bytes = 16 if category == "dials" else 5 * 1024 * 1024
+    if not file_path.is_file() or file_path.stat().st_size < min_bytes:
         return False
     if category == "diffusion_models":
         return bool(inspect_safetensors_header(file_path, gpu_cc=gpu_cc).get("valid"))
     if category == "text_encoders":
         allow_amp = tela_version_at_least(get_tela_version(), (0, 5, 11))
         return bool(inspect_text_encoder_header(file_path, gpu_cc=gpu_cc, allow_ampere_nvfp4=allow_amp).get("valid"))
+    if category == "latent_upscale_models":
+        return bool(inspect_latent_upscaler_header(file_path).get("valid"))
+    if category == "model_patches":
+        return bool(inspect_controlnet_header(file_path).get("valid"))
+    if category == "dials":
+        return bool(inspect_dial_header(file_path).get("valid"))
     hdr, _ = _read_safetensors_header(file_path)
     return hdr is not None
 
@@ -10544,11 +12083,16 @@ def _worker_build_refmod(req: RefModBuildReq, cfg: dict[str, Any], doc: dict[str
         skip_auto_cap=not bool(vram_budget_rm),
     )
     cmd += ram_flags_rm
+    rm_sz_mode = (getattr(req, "ref_size_mode", "1mp") or "1mp").strip().lower()
+    if rm_sz_mode in ("match", "max") and not caps_rm.get("ref_match_max"):
+        rm_sz_mode = "1mp"
+    elif rm_sz_mode not in ("1mp", "match", "max"):
+        rm_sz_mode = "1mp"
     for it in items:
         if _is_video_path(it) or _is_audio_path(it):
             cmd += ["--ref", it]
         else:
-            cmd += ["--ref", f"{it}:1mp"]
+            cmd += ["--ref", f"{it}:{rm_sz_mode}"]
     if req.mask_path and req.mask_path.strip():
         cmd += ["--mask", req.mask_path.strip()]
     concept = (req.concept or "").strip().lower()
@@ -11018,9 +12562,11 @@ def _resolve_actual_output_size(
     upscaler_spec: str,
     scale: float = 2.0,
     upscaler_family: str = "",
+    latent_upscaler_spec: str = "",
+    latent_scale: float = 2.0,
 ) -> str:
-    """Resolves actual final output `WxH` dimensions when chained `--upscaler` ran."""
-    if not upscaler_spec:
+    """Resolves actual final output `WxH` dimensions when chained `--upscaler` or `--latent-upscaler` ran."""
+    if not upscaler_spec and not latent_upscaler_spec:
         return fallback_size
     try:
         info = probe_media_file(out_path)
@@ -11030,14 +12576,14 @@ def _resolve_actual_output_size(
             return f"{w}x{h}"
     except Exception:
         pass
-    is_relay = upscaler_family == "relayvsr" or "relayvsr" in upscaler_spec.lower()
-    eff_scale = 2.0 if is_relay else max(0.5, float(scale or 2.0))
-    m = re.match(r"^(\d+)x(\d+)$", str(fallback_size or "").strip(), re.IGNORECASE)
-    if m:
-        rw = max(1, int(round(int(m.group(1)) * eff_scale)))
-        rh = max(1, int(round(int(m.group(2)) * eff_scale)))
-        return f"{rw}x{rh}"
-    return fallback_size
+    return _compute_pipeline_stage_sizes(
+        fallback_size,
+        latent_upscaler_spec=latent_upscaler_spec,
+        latent_scale=latent_scale,
+        upscaler_spec=upscaler_spec,
+        upscaler_scale=scale,
+        upscaler_family=upscaler_family,
+    )["final_size"]
 
 
 def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
@@ -12590,18 +14136,41 @@ def _stage_tela_input_path(raw_path: str, staged_files: list[Path], prefix: str 
 
 
 def _stage_tela_ref_spec(spec: str, staged_files: list[Path]) -> str:
-    clean_p, sz_sp, w_sp, _ = _split_ref_item_spec(spec)
+    parsed = _parse_ref_item_modifiers(spec)
+    clean_p = parsed["path"]
     if not clean_p or clean_p.isascii():
         return spec
     staged = _stage_tela_input_path(clean_p, staged_files, prefix="ref")
     if staged == clean_p:
         return spec
-    out = staged
-    if sz_sp:
-        out += f":{sz_sp}"
-    if w_sp:
-        out += f":{w_sp}"
-    return out
+    return _format_ref_spec_with_modifiers(
+        staged,
+        size_spec=parsed["size_spec"],
+        win_spec=parsed["win_spec"],
+        prompt_only=bool(parsed["prompt_only"]),
+    )
+
+
+def _stage_tela_colon_spec(spec: str, staged_files: list[Path], *, prefix: str) -> str:
+    """Stages `<path_or_alias>[:suffix...]` when the head path is a non-ASCII local file."""
+    val = (spec or "").strip()
+    if not val or val.isascii():
+        return spec
+    head = val[2:] if (len(val) >= 2 and val[1] == ":" and val[0].isalpha()) else val
+    colon_idx = head.find(":")
+    if colon_idx >= 0:
+        split_at = colon_idx + (2 if head is not val else 0)
+        base = val[:split_at]
+        suffix = val[split_at:]
+    else:
+        base = val
+        suffix = ""
+    if not base or base.isascii():
+        return spec
+    staged = _stage_tela_input_path(base, staged_files, prefix=prefix)
+    if staged == base:
+        return spec
+    return f"{staged}{suffix}"
 
 
 def _stage_tela_mask_spec(spec: str, staged_files: list[Path]) -> str:
@@ -12657,6 +14226,18 @@ def _stage_tela_cmd_for_windows(cmd: list[str]) -> tuple[list[str], list[Path]]:
             i += 2
         elif flag == "--audio":
             out[i + 1] = _stage_tela_audio_spec(val, staged_files)
+            i += 2
+        elif flag == "--control":
+            out[i + 1] = _stage_tela_input_path(val, staged_files, prefix="ctrl")
+            i += 2
+        elif flag == "--controlnet":
+            out[i + 1] = _stage_tela_colon_spec(val, staged_files, prefix="cn")
+            i += 2
+        elif flag == "--latent-upscaler":
+            out[i + 1] = _stage_tela_colon_spec(val, staged_files, prefix="lup")
+            i += 2
+        elif flag == "--dial":
+            out[i + 1] = _stage_tela_colon_spec(val, staged_files, prefix="dial")
             i += 2
         elif flag in ("--prompt", "--prompt-neg"):
             if val and not val.startswith("@") and not val.isascii():
@@ -12849,12 +14430,12 @@ def _unwrap_nested_swap_prompt(prompt: str) -> str:
 
 
 def _is_video_path(p: str) -> bool:
-    clean_p, _, _, _ = _split_ref_item_spec(p)
+    clean_p = _parse_ref_item_modifiers(p)["path"]
     return Path(clean_p).suffix.lower() in (".mp4", ".mov", ".mkv", ".webm", ".avi")
 
 
 def _is_audio_path(p: str) -> bool:
-    clean_p, _, _, _ = _split_ref_item_spec(p)
+    clean_p = _parse_ref_item_modifiers(p)["path"]
     return Path(clean_p).suffix.lower() in (".wav", ".mp3", ".m4a", ".flac", ".ogg")
 
 
@@ -13050,6 +14631,7 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         "base_size": size,
         "upscaler": str(eff.get("upscaler") or ""),
         "upscaler_family": str(eff.get("upscaler_family") or ""),
+        "dials": list(eff.get("dials") or []),
         "aspect": req.aspect,
         "megapixels": req.megapixels,
         "color_match": cm_mode,
@@ -13307,11 +14889,24 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         TASKS.log(f"▶ 启用长视频 Context Window 分窗渲染 (窗口={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
 
     TASKS.log(f"执行视频渲染 (子模式={submode}, 底座={effective_ckpt}, 尺寸={target_size}, 目标={req.seconds:g}秒 → 对齐 {frames}帧/{frames/24.0:.2f}秒) ...")
+    post_upscale_cmd = plan.get("post_upscale_cmd") or []
+    stage2_tmp_p = Path(plan["stage2_tmp_path"]) if (post_upscale_cmd and plan.get("stage2_tmp_path")) else None
+    rc = -1
     try:
-        rc = TASKS.run_cmd(plan["cmd"], env=_tela_runtime_env(cfg), capture_tela_hud=True)
+        runtime_env = _tela_runtime_env(cfg)
+        if post_upscale_cmd and stage2_tmp_p is not None:
+            TASKS.log(f"▶ [阶段 1/2] 正在执行一采 + 潜空间二采 (SelfLift → {eff.get('stage2_size', '')}) ...")
+            rc = TASKS.run_cmd(plan["cmd"], env=runtime_env, capture_tela_hud=True)
+            if rc == 0 and stage2_tmp_p.is_file():
+                TASKS.log(f"▶ [阶段 2/2] 二采完成（显存已释放），接力执行像素后处理超分 (→ {eff.get('final_size', '')}) ...")
+                rc = TASKS.run_cmd(post_upscale_cmd, env=runtime_env, capture_tela_hud=True)
+        else:
+            rc = TASKS.run_cmd(plan["cmd"], env=runtime_env, capture_tela_hud=True)
         if rc == 0:
             _finalize_render_out_path(tela_out_path, out_path, is_staged)
     finally:
+        if stage2_tmp_p is not None:
+            stage2_tmp_p.unlink(missing_ok=True)
         if is_staged:
             tela_out_path.unlink(missing_ok=True)
         for sf in shot_staged_files:
@@ -13328,6 +14923,8 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         str(eff.get("upscaler") or ""),
         float(getattr(req, "upscaler_scale", 2.0) or 2.0),
         str(eff.get("upscaler_family") or ""),
+        latent_upscaler_spec=str(eff.get("latent_upscaler") or ""),
+        latent_scale=float(eff.get("latent_upscaler_scale") or 2.0),
     )
     # Record accurate effective duration: inpaint auto-aligns to the canvas frame
     # count, storyboards sum every shot's frames/seconds.
@@ -13372,6 +14969,9 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         "base_size": target_size,
         "upscaler": str(eff.get("upscaler") or ""),
         "upscaler_family": str(eff.get("upscaler_family") or ""),
+        "latent_upscaler": str(eff.get("latent_upscaler") or ""),
+        "controlnet": str(eff.get("controlnet") or ""),
+        "dials": list(eff.get("dials") or []),
         "seconds": meta_seconds,
         "frames": meta_frames,
         "seed": req.seed,
@@ -13566,12 +15166,24 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
 
         eng_tag = "Viggle 视频编辑" if is_viggle_edit else ("Viggle 换人" if (req.swap_engine or "").strip().lower() == "viggle_swap" else "Tela 角色替换")
         TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
+        post_upscale_cmd_sw = plan.get("post_upscale_cmd") or []
+        stage2_tmp_sw = Path(plan["stage2_tmp_path"]) if (post_upscale_cmd_sw and plan.get("stage2_tmp_path")) else None
         rc = -1
         try:
-            rc = TASKS.run_cmd(plan["cmd"], env=_tela_runtime_env(cfg), capture_tela_hud=True)
+            runtime_env = _tela_runtime_env(cfg)
+            if post_upscale_cmd_sw and stage2_tmp_sw is not None:
+                TASKS.log(f"▶ [阶段 1/2] 正在执行换人一采 + 潜空间二采 (SelfLift → {eff.get('stage2_size', '')}) ...")
+                rc = TASKS.run_cmd(plan["cmd"], env=runtime_env, capture_tela_hud=True)
+                if rc == 0 and stage2_tmp_sw.is_file():
+                    TASKS.log(f"▶ [阶段 2/2] 二采完成（显存已释放），接力执行像素后处理超分 (→ {eff.get('final_size', '')}) ...")
+                    rc = TASKS.run_cmd(post_upscale_cmd_sw, env=runtime_env, capture_tela_hud=True)
+            else:
+                rc = TASKS.run_cmd(plan["cmd"], env=runtime_env, capture_tela_hud=True)
             if rc == 0:
                 _finalize_render_out_path(tela_out_path, out_path, is_staged)
         finally:
+            if stage2_tmp_sw is not None:
+                stage2_tmp_sw.unlink(missing_ok=True)
             if is_staged:
                 tela_out_path.unlink(missing_ok=True)
             guide_input_path.unlink(missing_ok=True)
@@ -13588,6 +15200,8 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         str(eff.get("upscaler") or ""),
         float(getattr(req, "upscaler_scale", 2.0) or 2.0),
         str(eff.get("upscaler_family") or ""),
+        latent_upscaler_spec=str(eff.get("latent_upscaler") or ""),
+        latent_scale=float(eff.get("latent_upscaler_scale") or 2.0),
     )
     _write_output_meta(out_path, {
         "kind": "swap",
@@ -13598,6 +15212,9 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         "base_size": target_size,
         "upscaler": str(eff.get("upscaler") or ""),
         "upscaler_family": str(eff.get("upscaler_family") or ""),
+        "latent_upscaler": str(eff.get("latent_upscaler") or ""),
+        "controlnet": str(eff.get("controlnet") or ""),
+        "dials": list(eff.get("dials") or []),
         "duration": round(clip_dur, 1),
         "seed": req.seed,
         "prompt": final_prompt,

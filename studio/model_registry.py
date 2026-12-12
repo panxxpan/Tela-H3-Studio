@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for Tela Studio v0.4.7 (tela v0.5.18+ / RelayVSR & SeedVR2)."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for Tela Studio (tela v0.5.20+ / RelayVSR x4, SeedVR2, LatentUpscaler, ControlNet, Dials)."""
 
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
+import re
 import struct
 from typing import Any
 
@@ -522,6 +523,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "group": "upscaler",
         "role": "upscaler",
         "upscaler_family": "relayvsr",
+        "scale_factor": 2,
         "precision": "int8",
         "badge": "极速超分 · ~3s",
         "desc": "原生 C++/CUDA 2D/3D 2倍超分（73帧 1080p→4K级仅约3秒，最低可压至3GB显存；支持独立超分或直出接力）。",
@@ -539,6 +541,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "size_gb": 0.12,
         "group": "upscaler",
         "upscaler_family": "relayvsr",
+        "scale_factor": 2,
         "precision": "fp32",
         "badge": "RelayVSR 配套",
         "desc": "RelayVSR ×2 专属轻量 Flash VAE 解码器（仅 122 MB，与 RelayVSR ×2 成套使用）。",
@@ -546,6 +549,101 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "ms_path": None,
         "hf_repo": "Comfy-Org/RelayVSR",
         "hf_path": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+    },
+    {
+        "id": "relayvsr_x4_dit",
+        "name": "RelayVSR ×4 原生 4倍超分模型 (INT8 ConvRot)",
+        "category": "diffusion_models",
+        "filename": "relayvsr_x4_int8_convrot.safetensors",
+        "alt_filenames": ["relayvsr_x4_lightx2v_int8_convrot.safetensors", "relayvsr_x4_lightx2v_bf16.safetensors", "relayvsr_x4_lightx2v_fp16.safetensors"],
+        "size_gb": 4.81,
+        "group": "upscaler",
+        "role": "upscaler",
+        "upscaler_family": "relayvsr",
+        "scale_factor": 4,
+        "precision": "int8",
+        "badge": "原生 4× 超分 · v0.5.20+",
+        "desc": "tela v0.5.20+ 原生 C++/CUDA 4倍超分（一步出 4× 清晰细节，需配套 ×4 Flash VAE）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/RelayVSR",
+        "hf_path": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+    },
+    {
+        "id": "relayvsr_x4_vae",
+        "name": "RelayVSR ×4 Flash 解码器 VAE (FP32)",
+        "category": "vae",
+        "filename": "relayvsr_flash_vae_x4_fp32.safetensors",
+        "alt_filenames": ["relayvsr_flash_vae_x4_bf16.safetensors", "relayvsr_flash_vae_x4_fp16.safetensors"],
+        "size_gb": 0.12,
+        "group": "upscaler",
+        "upscaler_family": "relayvsr",
+        "scale_factor": 4,
+        "precision": "fp32",
+        "badge": "RelayVSR ×4 配套",
+        "desc": "RelayVSR ×4 专属轻量 Flash VAE 解码器（仅 122 MB，与 RelayVSR ×4 成套使用）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/RelayVSR",
+        "hf_path": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
+    },
+    # ---------- LATENT UPSCALER & CONTROLNET (tela v0.5.20+) ----------
+    {
+        "id": "latent_upscaler_3d_conv",
+        "name": "H3 3D-Conv v1 潜空间二采放大器 (BF16)",
+        "category": "latent_upscale_models",
+        "filename": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+        "alt_filenames": ["minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"],
+        "size_gb": 0.64,
+        "group": "advanced",
+        "role": "latent_upscaler",
+        "variant": "3d_conv_v1",
+        "precision": "bf16",
+        "badge": "潜空间二采 · 自然通用",
+        "desc": "tela v0.5.20+ 原版 3D-Conv 潜空间二采放大器（动态连贯、质感自然稳健；与 LMS v0.1 二选一使用）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "LBH-123-AI/Minimax_h3_latent_Upscaler",
+        "hf_path": "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+    },
+    {
+        "id": "latent_upscaler_lms_v01",
+        "name": "H3 LMS v0.1 锐度潜空间二采放大器 (FP16)",
+        "category": "latent_upscale_models",
+        "filename": "h3_upscaler_lms_v0.1.safetensors",
+        "alt_filenames": ["h3_upscaler_lms_v0.1_fp32.safetensors"],
+        "size_gb": 0.64,
+        "group": "advanced",
+        "role": "latent_upscaler",
+        "variant": "lms_v01",
+        "precision": "fp16",
+        "badge": "潜空间二采 · 锐度增强",
+        "desc": "基于 3D-Conv 用 LMS 锐度集微调 2000 步的社区增强版（边缘更锐利、细节对比度更强；与 3D-Conv v1 二选一使用）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Alissonerdx/Minimax-H3-ComfyUI",
+        "hf_path": "latent_upscaler/h3_upscaler_lms_v0.1.safetensors",
+    },
+    {
+        "id": "controlnet_union_v2_int8",
+        "name": "MiniMax-H3 Fun ControlNet-Union v2 剪枝版 (INT8 ConvRot)",
+        "category": "model_patches",
+        "filename": "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+        "alt_filenames": [
+            "minimax_h3_fun_controlnet_union_2.0_pruned_bf16.safetensors",
+            "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors",
+            "minimax_h3_fun_controlnet_union_pruned_bf16.safetensors",
+        ],
+        "size_gb": 4.22,
+        "group": "advanced",
+        "role": "controlnet",
+        "precision": "int8",
+        "badge": "结构控制 · v0.5.20+",
+        "desc": "支持深度图、骨架姿态与边缘结构控制（仅兼容 INT8/BF16 视频底座，需配合控制图/视频）。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
     },
     {
         "id": "seedvr2_3b_dit",
@@ -909,8 +1007,8 @@ def inspect_upscaler_header(file_path: Path) -> dict[str, Any]:
             res["precision"] = dt.lower() or "other"
             res["reason"] = f"RelayVSR 不支持权重类型 {dt or 'unknown'}（仅支持 INT8 / BF16 / FP16）"
             return res
-        if scale_factor != 2:
-            res["reason"] = f"Tela 当前原生支持 RelayVSR ×2，检测到 ×{scale_factor} 暂未受支持"
+        if scale_factor not in (2, 4):
+            res["reason"] = f"RelayVSR 仅支持 ×2 / ×4，检测到 ×{scale_factor} 暂未受支持"
             return res
         res["variant"] = f"x{scale_factor}"
         res["valid"] = True
@@ -978,8 +1076,8 @@ def inspect_upscaler_vae_header(file_path: Path) -> dict[str, Any]:
             cfg_j = json.loads(cfg_raw)
             uf = int(cfg_j.get("upscale_factor") or 0)
             res["upscale_factor"] = uf
-            if uf != 2:
-                res["reason"] = f"Flash VAE 放大倍数 ×{uf} 暂不受支持（当前支持 ×2）"
+            if uf not in (2, 4):
+                res["reason"] = f"Flash VAE 放大倍数 ×{uf} 暂不受支持（当前支持 ×2 / ×4）"
                 return res
         except Exception:
             res["reason"] = "RelayVSR Flash VAE 元数据 JSON 解析失败"
@@ -994,6 +1092,202 @@ def inspect_upscaler_vae_header(file_path: Path) -> dict[str, Any]:
         res["valid"] = True
         return res
 
+    return res
+
+
+def inspect_latent_upscaler_header(file_path: Path) -> dict[str, Any]:
+    """Inspects a latent_upscale_models/*.safetensors file for 3D-Conv H3 Latent Upscaler compatibility."""
+    res: dict[str, Any] = {
+        "valid": False,
+        "is_latent_upscaler": False,
+        "channels": 0,
+        "precision": "other",
+        "reason": "",
+    }
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        if "upscal" in file_path.name.lower():
+            res["is_latent_upscaler"] = True
+            res["reason"] = err
+        return res
+
+    if "conv_in.weight" in header and "embed.0.weight" in header:
+        res["is_latent_upscaler"] = True
+    req_keys = (
+        "conv_in.weight",
+        "conv_in.bias",
+        "in_blocks.0.emb_layers.1.weight",
+        "in_blocks.1.dwconv.weight",
+        "conv_out.weight",
+        "conv_out.bias",
+        "embed.0.weight",
+        "embed.0.bias",
+        "embed.2.weight",
+        "embed.2.bias",
+        "norm_out.weight",
+        "norm_out.bias",
+    )
+    ci = header.get("conv_in.weight") or {}
+    cshape = ci.get("shape") or []
+    if len(cshape) == 4:
+        res["reason"] = "2D-Conv 潜空间超分权重暂不受 Tela 支持，请使用 3D-Conv 版本（如 minimax_h3_latent_upscaler_3d_conv_v1_bf16）"
+        return res
+    missing = [k for k in req_keys if k not in header]
+    if missing:
+        if res["is_latent_upscaler"]:
+            res["reason"] = f"潜空间超分权重缺少必要张量 {missing[0]}"
+        return res
+
+    dt = str(ci.get("dtype") or "").upper()
+    if dt not in ("BF16", "F16", "F32"):
+        res["reason"] = f"潜空间超分暂不支持权重精度 {dt or 'unknown'}（仅支持 BF16 / F16 / F32）"
+        return res
+    if len(cshape) != 5 or int(cshape[1]) != 24 or int(cshape[2]) != 3 or int(cshape[3]) != 3 or int(cshape[4]) != 3:
+        res["reason"] = f"conv_in.weight 形状无效 ({cshape})，预期为 [C, 24, 3, 3, 3]"
+        return res
+    ch = int(cshape[0])
+    if ch <= 0 or (ch % 32) != 0:
+        res["reason"] = f"潜空间超分通道数 {ch} 必须为 32 的正整数倍"
+        return res
+
+    res["channels"] = ch
+    res["precision"] = "bf16" if dt == "BF16" else ("fp16" if dt == "F16" else "fp32")
+    res["valid"] = True
+    return res
+
+
+def inspect_controlnet_header(file_path: Path) -> dict[str, Any]:
+    """Inspects a model_patches/*.safetensors file for MiniMax-H3 Fun ControlNet compatibility."""
+    res: dict[str, Any] = {
+        "valid": False,
+        "is_controlnet": False,
+        "version": "",
+        "blocks": 0,
+        "in_channels": 0,
+        "precision": "other",
+        "reason": "",
+    }
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        if "controlnet" in file_path.name.lower():
+            res["is_controlnet"] = True
+            res["reason"] = err
+        return res
+
+    if "control_proj_in.weight" not in header and not any(k.startswith("control_blocks.") for k in header if k != "__metadata__"):
+        return res
+    res["is_controlnet"] = True
+
+    req_keys = (
+        "control_proj_in.weight",
+        "control_blocks.0.adaln_proj.linear.weight",
+        "control_blocks.0.after_proj.weight",
+        "control_blocks.0.before_proj.weight",
+        "control_blocks.0.attn.qkv_proj.weight",
+        "control_blocks.0.attn.q_norm.weight",
+        "control_blocks.0.mlp.fc1.weight",
+    )
+    missing = [k for k in req_keys if k not in header]
+    if missing:
+        res["reason"] = f"非 MiniMax-H3 Fun ControlNet 权重（缺少 {missing[0]}）"
+        return res
+
+    blocks = 0
+    while f"control_blocks.{blocks}.after_proj.weight" in header:
+        blocks += 1
+    res["blocks"] = blocks
+    if blocks <= 0 or blocks > 10:
+        res["reason"] = f"ControlNet 层数 ({blocks}) 超出支持范围 [1..10]"
+        return res
+
+    meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+    places_raw = str(meta.get("control_blocks_places") or "").strip()
+    if places_raw:
+        try:
+            places = json.loads(places_raw)
+            if not isinstance(places, list) or len(places) != blocks or not all(isinstance(x, int) for x in places):
+                res["reason"] = "control_blocks_places 元数据格式无效"
+                return res
+        except Exception:
+            res["reason"] = "control_blocks_places 元数据 JSON 解析失败"
+            return res
+
+    proj = header.get("control_proj_in.weight") or {}
+    pshape = proj.get("shape") or []
+    if len(pshape) != 2 or int(pshape[0]) != 5376 or int(pshape[1]) % 4 != 0 or int(pshape[1]) // 4 < 24:
+        res["reason"] = f"control_proj_in.weight 形状无效 ({pshape})，需匹配 H3 hidden=5376"
+        return res
+    res["in_channels"] = int(pshape[1]) // 4
+
+    adaln = header.get("control_blocks.0.adaln_proj.linear.weight") or {}
+    ashape = adaln.get("shape") or []
+    adaln_form = str(meta.get("minimax_h3_fun_controlnet") or "").strip()
+    if len(ashape) != 2 or int(ashape[0]) != 96768 or int(ashape[1]) != 8 or (adaln_form and adaln_form != "adaln_basis"):
+        res["reason"] = "未剪枝原版 ControlNet 暂不受支持；请使用带 _pruned_ (adaln_basis) 的权重文件"
+        return res
+
+    qkv = header.get("control_blocks.0.attn.qkv_proj.weight") or {}
+    dt = str(qkv.get("dtype") or "").upper()
+    if dt == "I8":
+        res["precision"] = "int8"
+    elif dt in ("BF16", "F16", "F32"):
+        res["precision"] = "bf16"
+    else:
+        res["reason"] = f"ControlNet 暂不支持权重类型 {dt or 'unknown'}（仅支持 INT8 / BF16）"
+        return res
+
+    res["version"] = "v2" if blocks >= 10 else "v1"
+    res["valid"] = True
+    return res
+
+
+def inspect_dial_header(file_path: Path) -> dict[str, Any]:
+    """Inspects a dials/*.safetensors or loras/dials/*.safetensors steering vector for MiniMax-H3 compatibility."""
+    res: dict[str, Any] = {
+        "valid": False,
+        "is_dial": False,
+        "has_shift": False,
+        "has_bias": False,
+        "reason": "",
+    }
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        return res
+
+    shift_keys = ("diffusion_model.token_refiner.dials_shift", "token_refiner.dials_shift")
+    bias_keys = ("diffusion_model.condition_proj.diff_b", "condition_proj.diff_b")
+    shift_k = next((k for k in shift_keys if k in header), "")
+    bias_k = next((k for k in bias_keys if k in header), "")
+    if not shift_k and not bias_k:
+        return res
+    res["is_dial"] = True
+
+    meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+    fam = meta.get("model_family") if "model_family" in meta else meta.get("__metadata__.model_family")
+    if isinstance(fam, str) and fam.strip():
+        norm_fam = re.sub(r"[-_]", " ", fam.strip().lower())
+        if norm_fam != "minimax h3":
+            res["reason"] = f"Dial 声明模型族为 '{fam}'，仅支持 minimax_h3"
+            return res
+
+    for key in (shift_k, bias_k):
+        if not key:
+            continue
+        tv = header.get(key) or {}
+        if str(tv.get("dtype") or "").upper() != "BF16":
+            res["reason"] = f"Dial 张量 {key} 必须为 BF16"
+            return res
+        sh = tv.get("shape") or []
+        valid_shape = (len(sh) == 1 and int(sh[0]) == 5376) or (
+            len(sh) == 2 and sorted(int(x) for x in sh) == [1, 5376]
+        )
+        if not valid_shape:
+            res["reason"] = f"Dial 张量 {key} 形状无效 ({sh})，预期为 [5376]"
+            return res
+
+    res["has_shift"] = bool(shift_k)
+    res["has_bias"] = bool(bias_k)
+    res["valid"] = True
     return res
 
 
@@ -1132,8 +1426,15 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
 
     chosen = {str(p).lower().strip() for p in (playstyles or []) if str(p).strip()}
     base_playstyles = chosen & {"swap", "image", "video", "remake"}
-    upscale_playstyles = chosen & {"upscale", "upscale_relayvsr", "upscale_seedvr2_3b", "upscale_seedvr2_7b"}
-    if not base_playstyles and not upscale_playstyles:
+    upscale_playstyles = chosen & {
+        "upscale",
+        "upscale_relayvsr",
+        "upscale_relayvsr_x4",
+        "upscale_seedvr2_3b",
+        "upscale_seedvr2_7b",
+    }
+    addon_playstyles = chosen & {"latent_upscaler", "latent_upscaler_lms", "controlnet_v2"}
+    if not base_playstyles and not upscale_playstyles and not addon_playstyles:
         base_playstyles = {"swap"}
 
     ids: list[str] = []
@@ -1177,10 +1478,18 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
 
     if "upscale" in upscale_playstyles or "upscale_relayvsr" in upscale_playstyles:
         ids.extend(["relayvsr_x2_dit", "relayvsr_x2_vae"])
+    if "upscale_relayvsr_x4" in upscale_playstyles:
+        ids.extend(["relayvsr_x4_dit", "relayvsr_x4_vae"])
     if "upscale_seedvr2_3b" in upscale_playstyles:
         ids.extend(["seedvr2_3b_dit", "seedvr2_ema_vae"])
     if "upscale_seedvr2_7b" in upscale_playstyles:
         ids.extend(["seedvr2_7b_sharp_dit", "seedvr2_ema_vae"])
+    if "latent_upscaler" in addon_playstyles:
+        ids.append("latent_upscaler_3d_conv")
+    if "latent_upscaler_lms" in addon_playstyles:
+        ids.append("latent_upscaler_lms_v01")
+    if "controlnet_v2" in addon_playstyles:
+        ids.append("controlnet_union_v2_int8")
 
     # Deduplicate preserving order
     seen: set[str] = set()
@@ -1273,15 +1582,22 @@ def scan_models_directory(
         "available_image_vaes": [],
         "available_upscalers": [],
         "available_upscaler_vaes": [],
+        "available_latent_upscalers": [],
+        "available_controlnets": [],
+        "available_dials": [],
         "available_refmods": [],
         "core_ready": False,
         "ready_for_image": False,
         "ready_for_video": False,
         "ready_for_swap": False,
         "ready_for_relayvsr": False,
+        "ready_for_relayvsr_x2": False,
+        "ready_for_relayvsr_x4": False,
         "ready_for_seedvr2_3b": False,
         "ready_for_seedvr2_7b": False,
         "ready_for_upscale": False,
+        "ready_for_latent_upscaler": False,
+        "ready_for_controlnet": False,
         "has_h3_image_dit": False,
         "has_viggle_remake_swap": False,
         "has_viggle_remake_edit": False,
@@ -1321,6 +1637,17 @@ def scan_models_directory(
                         uh = inspect_upscaler_header(p)
                         if not uh["valid"]:
                             continue
+                        if item.get("upscaler_family") == "relayvsr" and item.get("scale_factor"):
+                            if int(uh.get("scale_factor") or 2) != int(item["scale_factor"]):
+                                continue
+                    elif item.get("role") == "latent_upscaler":
+                        lh = inspect_latent_upscaler_header(p)
+                        if not lh["valid"]:
+                            continue
+                    elif item.get("role") == "controlnet":
+                        ch = inspect_controlnet_header(p)
+                        if not ch["valid"]:
+                            continue
                     elif item["category"] == "diffusion_models":
                         h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
                         if not h["is_tela_compatible"]:
@@ -1333,6 +1660,9 @@ def scan_models_directory(
                         uv = inspect_upscaler_vae_header(p)
                         if not uv["valid"] or uv["family"] != item.get("upscaler_family"):
                             continue
+                        if item.get("upscaler_family") == "relayvsr" and item.get("scale_factor"):
+                            if int(uv.get("upscale_factor") or 2) != int(item["scale_factor"]):
+                                continue
                     else:
                         hdr, _ = _read_safetensors_header(p)
                         if hdr is None:
@@ -1538,6 +1868,7 @@ def scan_models_directory(
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                     "family": uh["family"],
                     "variant": uh["variant"],
+                    "scale_factor": uh["scale_factor"],
                     "precision": uh["precision"],
                     "supports_bf16_optout": uh["supports_bf16_optout"],
                     "compatible": uh["valid"],
@@ -1576,9 +1907,118 @@ def scan_models_directory(
                     "filename": rel_uv,
                     "abs_path": str(p),
                     "family": uv["family"],
+                    "upscale_factor": uv["upscale_factor"],
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                     "from_fallback": is_fb,
                 })
+
+    # 5c. Scan latent_upscale_models/ (tela v0.5.20+ 3D-Conv latent upscalers)
+    seen_lu: set[str] = set()
+    for root, is_fb in search_roots:
+        lu_dir = root / "latent_upscale_models"
+        for p in _root_cat_files(root, "latent_upscale_models"):
+            lkey = p.name.lower()
+            if lkey in seen_lu or p.stat().st_size < 1024 * 1024:
+                continue
+            lh = inspect_latent_upscaler_header(p)
+            if not lh.get("is_latent_upscaler"):
+                continue
+            rel_lu = p.name if p.parent == lu_dir else str(p.relative_to(lu_dir)).replace("\\", "/")
+            if lh["valid"]:
+                seen_lu.add(lkey)
+                is_lms = "lms" in rel_lu.lower()
+                result["available_latent_upscalers"].append({
+                    "filename": rel_lu,
+                    "abs_path": str(p),
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "channels": lh["channels"],
+                    "precision": lh["precision"],
+                    "variant": "lms_v01" if is_lms else "3d_conv_v1",
+                    "label": "H3 LMS v0.1 (锐度增强)" if is_lms else "H3 3D-Conv v1 (自然通用)",
+                    "from_fallback": is_fb,
+                    "source_root": str(root),
+                })
+            elif lh["reason"]:
+                result["incompatible_dit"].append({
+                    "filename": f"latent_upscale_models/{rel_lu}",
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "role": "latent_upscaler",
+                    "precision": lh["precision"],
+                    "compatible": False,
+                    "reason": lh["reason"],
+                })
+
+    # 5d. Scan model_patches/ (tela v0.5.20+ Fun ControlNet-Union v1/v2)
+    seen_cn: set[str] = set()
+    for root, is_fb in search_roots:
+        mp_dir = root / "model_patches"
+        for p in _root_cat_files(root, "model_patches"):
+            ckey = p.name.lower()
+            if ckey in seen_cn or p.stat().st_size < 10 * 1024 * 1024:
+                continue
+            ch = inspect_controlnet_header(p)
+            if not ch.get("is_controlnet"):
+                continue
+            rel_cn = p.name if p.parent == mp_dir else str(p.relative_to(mp_dir)).replace("\\", "/")
+            if ch["valid"]:
+                seen_cn.add(ckey)
+                result["available_controlnets"].append({
+                    "filename": rel_cn,
+                    "abs_path": str(p),
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "version": ch["version"],
+                    "blocks": ch["blocks"],
+                    "in_channels": ch["in_channels"],
+                    "precision": ch["precision"],
+                    "from_fallback": is_fb,
+                    "source_root": str(root),
+                })
+            elif ch["reason"]:
+                result["incompatible_dit"].append({
+                    "filename": f"model_patches/{rel_cn}",
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "role": "controlnet",
+                    "precision": ch["precision"],
+                    "compatible": False,
+                    "reason": ch["reason"],
+                })
+
+    # 5e. Scan dials/ and loras/dials/ (tela v0.5.20+ steering vectors)
+    seen_dials: set[str] = set()
+    for root, is_fb in search_roots:
+        for folder in ("dials", "loras/dials"):
+            d_dir = root / Path(folder)
+            for p in _root_cat_files(root, folder):
+                rel_d = p.name if p.parent == d_dir else str(p.relative_to(d_dir)).replace("\\", "/")
+                dkey = rel_d.lower()
+                if dkey in seen_dials or p.stat().st_size < 16:
+                    continue
+                dh = inspect_dial_header(p)
+                if not dh.get("is_dial"):
+                    continue
+                if dh["valid"]:
+                    seen_dials.add(dkey)
+                    stem = rel_d[:-len(".safetensors")] if rel_d.lower().endswith(".safetensors") else rel_d
+                    result["available_dials"].append({
+                        "name": stem,
+                        "filename": rel_d,
+                        "abs_path": str(p),
+                        "size_kb": round(p.stat().st_size / 1024.0, 1),
+                        "has_shift": dh["has_shift"],
+                        "has_bias": dh["has_bias"],
+                        "from_fallback": is_fb,
+                        "source_root": str(root),
+                        "folder": folder,
+                    })
+                elif dh["reason"]:
+                    result["incompatible_dit"].append({
+                        "filename": f"{folder}/{rel_d}",
+                        "size_gb": round(p.stat().st_size / (1024**3), 4),
+                        "role": "dial",
+                        "precision": "bf16",
+                        "compatible": False,
+                        "reason": dh["reason"],
+                    })
 
     # 6. Scan refmods/ (tela v0.5.1+ reusable latent RefMod modules)
     seen_refmods: set[str] = set()
@@ -1651,12 +2091,16 @@ def scan_models_directory(
     has_viggle_swap = any(d["role"] == "remake_swap" for d in result["available_dit"])
     has_viggle_edit = any(d["role"] == "remake_edit" for d in result["available_dit"])
 
-    has_relayvsr_ckpt = any(u["family"] == "relayvsr" for u in result["available_upscalers"])
-    has_relayvsr_vae = any(v["family"] == "relayvsr" for v in result["available_upscaler_vaes"])
+    has_relayvsr_x2_ckpt = any(u["family"] == "relayvsr" and int(u.get("scale_factor") or 2) == 2 for u in result["available_upscalers"])
+    has_relayvsr_x2_vae = any(v["family"] == "relayvsr" and int(v.get("upscale_factor") or 2) == 2 for v in result["available_upscaler_vaes"])
+    has_relayvsr_x4_ckpt = any(u["family"] == "relayvsr" and int(u.get("scale_factor") or 2) == 4 for u in result["available_upscalers"])
+    has_relayvsr_x4_vae = any(v["family"] == "relayvsr" and int(v.get("upscale_factor") or 2) == 4 for v in result["available_upscaler_vaes"])
     has_seedvr2_3b_ckpt = any(u["family"] == "seedvr2" and u["variant"] == "3b" for u in result["available_upscalers"])
     has_seedvr2_7b_ckpt = any(u["family"] == "seedvr2" and u["variant"] == "7b" for u in result["available_upscalers"])
     has_seedvr2_vae = any(v["family"] == "seedvr2" for v in result["available_upscaler_vaes"])
-    ready_relayvsr = has_relayvsr_ckpt and has_relayvsr_vae
+    ready_relayvsr_x2 = has_relayvsr_x2_ckpt and has_relayvsr_x2_vae
+    ready_relayvsr_x4 = has_relayvsr_x4_ckpt and has_relayvsr_x4_vae
+    ready_relayvsr = ready_relayvsr_x2 or ready_relayvsr_x4
     ready_seedvr2_3b = has_seedvr2_3b_ckpt and has_seedvr2_vae
     ready_seedvr2_7b = has_seedvr2_7b_ckpt and has_seedvr2_vae
 
@@ -1664,10 +2108,14 @@ def scan_models_directory(
     result["has_h3_image_dit"] = has_h3_image
     result["has_viggle_remake_swap"] = has_viggle_swap
     result["has_viggle_remake_edit"] = has_viggle_edit
+    result["ready_for_relayvsr_x2"] = ready_relayvsr_x2
+    result["ready_for_relayvsr_x4"] = ready_relayvsr_x4
     result["ready_for_relayvsr"] = ready_relayvsr
     result["ready_for_seedvr2_3b"] = ready_seedvr2_3b
     result["ready_for_seedvr2_7b"] = ready_seedvr2_7b
     result["ready_for_upscale"] = ready_relayvsr or ready_seedvr2_3b or ready_seedvr2_7b
+    result["ready_for_latent_upscaler"] = len(result["available_latent_upscalers"]) > 0
+    result["ready_for_controlnet"] = len(result["available_controlnets"]) > 0
     # tela Codecs constructor always validates video_vae + audio_vae even for stills!
     result["ready_for_image"] = core_ready and has_any_dit
     result["ready_for_video"] = core_ready and has_any_dit

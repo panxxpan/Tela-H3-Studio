@@ -1,8 +1,8 @@
-# Tela Studio v0.4.12
+# Tela Studio v0.4.13
 
 [![Language: English | 简体中文 | 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#language-support--多语言支持)
-[![Release: v0.4.12](https://img.shields.io/badge/Release-v0.4.12-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
-[![Engine: tela v0.5.19 / main](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.19%20%2F%20main-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![Release: v0.4.13](https://img.shields.io/badge/Release-v0.4.13-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Engine: tela v0.5.20 / main](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.20%20%2F%20main-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 **English** | [简体中文](./README.zh-CN.md) | [Changelog](./CHANGELOG.md)
 
@@ -23,7 +23,17 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
 - See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
 
-## What's New in v0.4.12
+## What's New in v0.4.13
+
+- **Upstream `sfumato-ai/tela v0.5.20` Full Adaptation**:
+  - Updated `BEST_TELA_VERSION` to **`0.5.20`**, enabled Turing (`sm_75`) GPU support on `tela v0.5.20+` while enforcing Ada+ (`sm_89+`) gating for `attn=fp8`, preserved additive `tela doctor --json` capabilities, and added Windows non-ASCII temporary staging for new `v0.5.20` CLI file flags.
+  - Added **RelayVSR ×4** (`relayvsr_x4` + dedicated ×4 Flash VAE), **Fun ControlNet-Union v2** (`--controlnet` + `--control`, default-OFF & collapsed in Pro workspaces), **Steering Vectors** (`--dial` with strength & `:hold`, default-collapsed in Pro workspaces), `--ref` modifiers (`:match`, `:max`, `:prompt`), `--spark-reblock-reuse`, and unblocked chained `--shots --upscaler` on `v0.5.20+`.
+- **Dedicated SelfLift Latent Upscaler Layer (`H3 3D-Conv v1` / `H3 LMS v0.1`) & Strict Pipeline Ordering**:
+  - Split **`H3 3D-Conv v1`** and **`H3 LMS v0.1`** into independent selectable & downloadable catalog entries (mutually exclusive pick-one weights) with live bound-file status hints and header validation (`latent_upscale_models/*.safetensors`).
+  - Promoted **Latent Upscaler (`SelfLift` / `--latent-upscaler`)** into its own default-OFF layer **strictly before** Post-Render Pixel Upscaling (`05` → `06` in Pro Video, `04` → `05` in Pro Swap) plus a clean default-OFF dropdown in Beginner Video & Swap, with automatic step splitting (`S1+S2`) and 3 mode labels: `split（换模型二采）`, `refine（同模型二采）`, and `upscale_only（纯放大）`.
+  - Enabled automatic **2-pass sequential chaining** (`Pass 1 + SelfLift` → release VRAM → `Pass 2 Pixel Upscaler`) when both Latent and Pixel upscalers are active simultaneously, updating CLI previews, 3-stage resolution pills (`base → stage2 → final`), and `>4K` high-resolution warnings.
+
+### Earlier in v0.4.12
 
 - **Community PRs Merged & Audited ([PR #31](https://github.com/panxxpan/Tela-H3-Studio/pull/31), [#32](https://github.com/panxxpan/Tela-H3-Studio/pull/32), [#33](https://github.com/panxxpan/Tela-H3-Studio/pull/33))**:
   - Separated Model Manager calibration vs. local folder scan controls and added per-mode **Model Readiness** indicators above Run/Queue buttons (thanks **[@98jinshanshan](https://github.com/98jinshanshan)**).
@@ -110,11 +120,11 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - **Disk Space**: 40 GB+ free space for models (4-bit Qwen3-VL & Viggle INT4 cut footprint roughly in half; existing ComfyUI models can be reused read-only via zero-space discovery in **Settings** / **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. Tela Studio reads real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.19 / main** (backward compatible with `v0.5.1+` via automatic L0 version gating).
+- **Tela Engine**: Download `tela-windows-x86_64-cu134.zip` (CUDA 13+ drivers) or `tela-windows-x86_64-cu128.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) (or build upstream `main` for native **RelayVSR** / **SeedVR2** upscaling) and extract it. Best compatible with **tela v0.5.20 / main** (backward compatible with `v0.5.1+` via automatic L0 version gating).
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.4.12.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. Download `Tela-H3-Studio-v0.4.13.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
 2. Copy `studio/`, `run_tela.py`, and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text

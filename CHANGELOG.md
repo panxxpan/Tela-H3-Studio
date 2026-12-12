@@ -6,6 +6,22 @@ All notable changes to **Tela Studio** are documented in this file.
 
 ---
 
+## v0.4.13 (2026-12-12)
+
+### `sfumato-ai/tela v0.5.20` Adaptation, Independent SelfLift Layer (`3D-Conv v1` / `LMS v0.1`) & Sequential Pixel Upscale Chaining
+- **Upstream `tela v0.5.20` Capabilities & Diagnostics (`studio/app.py`, `studio/model_registry.py`)**:
+  - Updated `STUDIO_VERSION` to **`0.4.13`** and `BEST_TELA_VERSION` to **`0.5.20`**, preserving additive `tela doctor --json` capability flags (`relayvsr_x4`, `latent_upscaler`, `selflift`, `controlnet`, `dial`, `ref_match_max`, `ref_prompt_only`, `spark_reblock_reuse`, `turing_sm75`, `shots_upscaler_fixed`).
+  - Enabled Turing (`sm_75`) support on `tela v0.5.20+` while strictly gating `--quant attn=fp8` to Ada+ (`sm_89+`), added **RelayVSR ×4** (`relayvsr-x4`, paired with ×4 Flash VAE inspection), **Fun ControlNet-Union v2** (`--controlnet` + `--control`, block/tensor header validator, NVFP4/Remake/StepCache mutex guards), **Steering Vectors (`--dial`)** multi-item stacking (`strength` + `:hold`), `--ref` modifiers (`:match`, `:max`, `:prompt`), `--spark-reblock-reuse`, unblocked storyboard `--shots --upscaler` on `v0.5.20+`, and Windows ASCII-safe staging for all new `v0.5.20` file paths.
+- **Independent SelfLift Latent Upscaler Layer & Strict Two-Pass Execution Pipeline**:
+  - Split **`H3 3D-Conv v1`** (`latent_upscaler_3d_conv`) and **`H3 LMS v0.1`** (`latent_upscaler_lms_v01`) into independent pick-one catalog entries, Model Manager packages, and scanner variants (`available_latent_upscalers`).
+  - Promoted **Latent Upscaler (`SelfLift`)** to its own default-OFF layer strictly preceding Post-Render Pixel Upscaling in Pro Video (`05` before `06`), Pro Swap (`04` before `05`), and Beginner Video/Swap workspaces, with automatic step splitting (`S1+S2`, `4→3+1`, `6→4+2`, `8→6+2`, `15→10+5`, `25→17+8`) and clear mode labels (`split（换模型二采）`, `refine（同模型二采）`, `upscale_only（纯放大）`).
+  - Added automatic **2-pass sequential chaining** (`Pass 1: generate + --latent-upscaler` → VRAM freed on exit → `Pass 2: -i <stage2_tmp.mp4> --upscaler <spec>`) across `compile_video_plan()`, `compile_swap_plan()`, `_worker_gen_video()`, and `_worker_gen_swap()`, including 3-stage resolution previews, non-blocking `>4K` warnings (`chained_lu_upscaler_highres_warn`), and automatic temp file cleanup.
+- **UX Polish, Bound-File Hints & Clean Pro Folding (`studio/static/index.html`, `locales/*.json`)**:
+  - Kept ControlNet and Steering Vector (`Dial`) controls Pro-only, default-OFF, and folded by default so Beginner workspaces stay clean; auto-selected installed SelfLift variants when toggling on, targeted field error highlights to avoid highlighting `S1`/`S2` on missing checkpoints, and added live bound `.safetensors` filename/size/precision hints (`.pth` unsupported note).
+  - Verified with `tests/test_v0520_adaptation.py`, `tests/test_v051_features.py`, `tests/test_i18n.py`, `tests/i18n.test.cjs`, `tools/audit_i18n.py`, and headless Chrome visual checks.
+
+---
+
 ## v0.4.12 (2026-12-12)
 
 ### Community PRs (#31–#33), Extra Model Dirs (#34), Upload Dedup (#30), Custom W×H, Docked HW HUD & H3-Image Prompt Guide

@@ -6,6 +6,22 @@
 
 ---
 
+## v0.4.13（2026-12-12）
+
+### 全面适配 `sfumato-ai/tela v0.5.20`、独立 SelfLift 潜空间二采层（`3D-Conv v1` / `LMS v0.1`）与先二采后超分自动两段接力
+- **上游 `tela v0.5.20` 能力全量对接（`studio/app.py`、`studio/model_registry.py`）**：
+  - 版本同步为 **`STUDIO_VERSION = "0.4.13"`**、**`BEST_TELA_VERSION = "0.5.20"`**，自动识别并保留 `tela doctor --json` 能力矩阵（`relayvsr_x4`、`latent_upscaler`、`selflift`、`controlnet`、`dial`、`ref_match_max`、`ref_prompt_only`、`spark_reblock_reuse`、`turing_sm75`、`shots_upscaler_fixed`）。
+  - 在 `v0.5.20+` 上放开 Turing（`sm_75`）显卡运行并严格将 `--quant attn=fp8` 门禁在 Ada+（`sm_89+`）；新增 **RelayVSR ×4**（专用 ×4 Flash VAE 头部校验）、**Fun ControlNet-Union v2**（`--controlnet` + `--control`、头部张量校验与 NVFP4/Remake/StepCache 互斥拦截）、**特征方向向量（`--dial`）** 多条挂载与 `:hold` 锁定、`--ref` 的 `:match` / `:max` / `:prompt` 修饰符、`--spark-reblock-reuse`、解除 `v0.5.20+` 故事板 `--shots --upscaler` 限制，并为全部新参数补齐 Windows 中文非 ASCII 路径临时中转。
+- **独立 SelfLift 潜空间二采层与两段顺序接力执行链路**：
+  - 拆分 **`H3 3D-Conv v1`**（`latent_upscaler_3d_conv`）与 **`H3 LMS v0.1`**（`latent_upscaler_lms_v01`）为独立的选型、下载包与本地扫描变体（二选一不可互串）。
+  - 在专业模式视频生成（`05 → 06`）、视频换人（`04 → 05`）将**潜空间二采（SelfLift）**独立成严格位于像素超分前的默认关闭层级，并在新手模式视频/换人同步开放默认关闭下拉入口；支持按流派步数自动拆分 `S1+S2`（`4→3+1`、`6→4+2`、`8→6+2`、`15→10+5`、`25→17+8`），模式选项清晰标注为 `split（换模型二采）`、`refine（同模型二采）`、`upscale_only（纯放大）`。
+  - 同时开启潜空间二采与像素超分时，编译与执行层自动拆分为**两段接力命令**（`阶段 1/2：一采 + 潜空间二采 → _stage2_tmp.mp4` 释放显存 → `阶段 2/2：-i _stage2_tmp.mp4 --upscaler` 像素超分 → 自动清理临时文件），并输出三段式分辨率预览与超 4K 提醒。
+- **绑定提示优化、防误标红与控件收纳（`studio/static/index.html`、`locales/*.json`）**：
+  - ControlNet 与 Dial 收纳在专业模式并默认关闭/折叠；开启二采时优先自动选用本机已安装的二采权重，并在选择框下方实时显示已绑定的 `.safetensors` 文件名、体积与精度（提示 `.pth` 不支持）；精准收敛 `applyFieldHighlights()`，缺模型不再连累 `S1 / S2` 框变红。
+  - 完成 `test_v0520_adaptation.py`、`test_v051_features.py`、`test_i18n.py`、`i18n.test.cjs`、`audit_i18n.py` 与 Chrome 无头实机截图验收。
+
+---
+
 ## v0.4.12（2026-12-12）
 
 ### 社区 PR（#31–#33）合并、附加模型目录（#34）、上传去重（#30）、自定义分辨率、侧边硬件浮窗与 H3-Image 写词指南
