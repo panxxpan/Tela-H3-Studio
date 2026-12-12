@@ -1999,6 +1999,7 @@ class TaskManager:
         self.title = ""
         self.progress_text = ""
         self.last_result: dict[str, Any] | None = None
+        self.download_items: list[dict[str, str]] = []
         self.last_error: str = ""
         self.started_at: float = 0.0
         self.elapsed_sec: float = 0.0
@@ -2095,6 +2096,7 @@ class TaskManager:
             self.progress_text = "正在启动..."
             self.last_error = ""
             self.last_result = None
+            self.download_items = []
             self.started_at = time.monotonic()
             self.elapsed_sec = 0.0
             self.cancel_flag = False
@@ -2207,6 +2209,9 @@ class TaskManager:
             finally:
                 with self.lock:
                     self.proc = None
+                    for item in self.download_items:
+                        if item["state"] in ("downloading", "verifying"):
+                            item["state"] = "cancelled" if self.cancel_flag else "failed"
                     self.running = False
                     if self.started_at:
                         self.elapsed_sec = round(time.monotonic() - self.started_at, 1)
@@ -2217,6 +2222,17 @@ class TaskManager:
                 QUEUE_CTRL.release_system_task()
 
         threading.Thread(target=wrapper, daemon=True).start()
+
+    def set_download_item(self, model_id: str, **fields: str) -> None:
+        with self.lock:
+            for item in self.download_items:
+                if item["id"] == model_id:
+                    item.update(fields)
+                    break
+
+    def download_snapshot(self) -> list[dict[str, str]]:
+        with self.lock:
+            return [dict(item) for item in self.download_items]
 
     def run_cmd(
         self,
@@ -4204,6 +4220,86 @@ def _add_conflict(
         "fix_label": fix_label,
         "fix_patch": fix_patch or {},
     })
+
+
+def _add_model_readiness(
+    conflicts: list[dict[str, Any]],
+    scan: dict[str, Any],
+    req: Any,
+    checkpoint: str,
+    preferred_role: str,
+    lora: str,
+    *,
+    use_second_lora: bool = True,
+    use_image_vae: bool = False,
+) -> None:
+    """Use the models that the command compiler selected, including supported fallbacks."""
+    def found(value: str, collection: str) -> bool:
+        key = str(value or "").replace("\\", "/").casefold()
+        if not key:
+            return False
+        return any(
+            key in {str(item.get(field) or "").replace("\\", "/").casefold() for field in ("filename", "abs_path")}
+            for item in scan.get(collection, [])
+        )
+
+    role_label = {
+        "remake_edit": "Viggle 视频编辑主模型",
+        "remake_swap": "Viggle 换人主模型",
+        "ref2va": "Ref2VA / H3 主模型",
+        "fl2va": "FL2VA / H3 主模型",
+        "image": "H3 生图主模型",
+    }[preferred_role]
+    missing: list[str] = []
+    if not found(checkpoint, "available_dit"):
+        requested = str(req.checkpoint or "").strip()
+        missing.append(role_label if requested in ("", "auto") else f"指定主模型 {requested}")
+    elif preferred_role in ("remake_edit", "remake_swap") and infer_ckpt_role(checkpoint) != preferred_role:
+        missing.append(role_label)
+    text = str(getattr(req, "text_encoder", "") or "").strip()
+    if text not in ("", "auto"):
+        if not found(text, "available_text_encoders"):
+            missing.append(f"指定文本编码器 {text}")
+    elif not scan.get("available_text_encoders"):
+        missing.append("Qwen3-VL 文本编码器")
+    installed = {item["id"] for item in scan.get("catalog", []) if item["installed"]}
+    for model_id, label in (("video_vae_int8", "视频 VAE"), ("audio_vae_fp32", "音频 VAE")):
+        if model_id not in installed:
+            missing.append(label)
+    if lora not in ("", "auto", "none") and not found(lora, "available_loras"):
+        missing.append(f"LoRA {lora}")
+    lora2 = str(getattr(req, "lora2", "") or "").strip()
+    if use_second_lora and lora2 not in ("", "auto", "none") and not found(lora2, "available_loras"):
+        missing.append(f"第二个 LoRA {lora2}")
+    if use_image_vae:
+        image_vae = str(getattr(req, "image_vae", "auto") or "auto").strip()
+        if image_vae in ("", "auto"):
+            if not scan.get("available_image_vaes"):
+                missing.append("2D 生图 VAE")
+        elif not found(image_vae, "available_image_vaes"):
+            missing.append(f"指定生图 VAE {image_vae}")
+    if missing:
+        _add_conflict(conflicts, cid="model_dependencies_missing", layer="L1", severity="error",
+                      hard=True, message="缺少或无法读取：" + "、".join(missing))
+
+
+_READINESS_CONFLICTS = {
+    "model_dependencies_missing", "gpu_unsupported", "upscaler_requires_0519",
+    "upscaler_ckpt_missing", "upscaler_vae_missing",
+}
+
+
+def _plan_readiness(plan: dict[str, Any], task_kind: str) -> dict[str, Any]:
+    reasons = [c["message"] for c in plan.get("conflicts", [])
+               if c["id"] in _READINESS_CONFLICTS or (c["hard"] and c["layer"] == "L0")]
+    reasons.extend(c["message"] for c in plan.get("model_conflicts", []))
+    if not TELA_EXE.is_file():
+        reasons.insert(0, "未找到 Tela 引擎")
+    elif not check_cublas_installed():
+        reasons.insert(0, "缺少 Tela 所需的 CUDA 运行库")
+    if task_kind in ("swap", "upscale") and not (find_tool("ffmpeg") and find_tool("ffprobe")):
+        reasons.append("缺少 FFmpeg 或 ffprobe")
+    return {"ready": not reasons, "reasons": reasons}
 
 
 def _validate_l0_l2_l3_common(
@@ -6274,6 +6370,8 @@ def compile_video_plan(
         cmd += ["--prompt", prompt_arg]
     cmd += ["-o", out_path_str]
 
+    model_conflicts: list[dict[str, Any]] = []
+    _add_model_readiness(model_conflicts, scan_vid, req, effective_ckpt, prefer_role, effective_lora)
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
     has_errors = any(c["severity"] == "error" for c in conflicts)
     has_warnings = any(c["severity"] == "warn" for c in conflicts)
@@ -6314,6 +6412,7 @@ def compile_video_plan(
         },
         "vram_plan": vplan,
         "conflicts": conflicts,
+        "model_conflicts": model_conflicts,
         "has_errors": has_errors,
         "has_hard_errors": has_hard_errors,
         "has_warnings": has_warnings,
@@ -6973,6 +7072,8 @@ def compile_swap_plan(
         cmd += ["--preview", "on"]
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
+    model_conflicts: list[dict[str, Any]] = []
+    _add_model_readiness(model_conflicts, scan_rm, req, final_ckpt, prefer_role, final_lora, use_second_lora=not is_remake)
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
     has_errors = any(c["severity"] == "error" for c in conflicts)
     has_warnings = any(c["severity"] == "warn" for c in conflicts)
@@ -7011,6 +7112,7 @@ def compile_swap_plan(
         },
         "vram_plan": vplan,
         "conflicts": conflicts,
+        "model_conflicts": model_conflicts,
         "has_errors": has_errors,
         "has_hard_errors": has_hard_errors,
         "has_warnings": has_warnings,
@@ -7295,6 +7397,9 @@ def compile_image_plan(
         cmd += ["--preview", "on"]
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
+    model_conflicts: list[dict[str, Any]] = []
+    _add_model_readiness(model_conflicts, scan_img, req, final_ckpt, prefer_role, final_lora,
+                         use_image_vae=infer_ckpt_role(final_ckpt) == "image")
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
     has_errors = any(c["severity"] == "error" for c in conflicts)
     has_warnings = any(c["severity"] == "warn" for c in conflicts)
@@ -7325,6 +7430,7 @@ def compile_image_plan(
         },
         "vram_plan": vplan,
         "conflicts": conflicts,
+        "model_conflicts": model_conflicts,
         "has_errors": has_errors,
         "has_hard_errors": has_hard_errors,
         "has_warnings": has_warnings,
@@ -8271,6 +8377,15 @@ def api_status() -> dict[str, Any]:
         extra_roots=_fallback_model_roots(cfg, doctor),
         tela_version=str(doctor.get("tela_version") or ""),
     )
+    if models_path:
+        for item in scan["catalog"]:
+            if item["installed"]:
+                continue
+            temp = models_path / "_studio_dl_tmp"
+            item["has_download_cache"] = (
+                bool(item.get("hf_path") and (temp / item["hf_path"]).is_file())
+                or bool(item.get("ms_path") and (temp / "modelscope" / item["id"] / item["ms_path"]).is_file())
+            )
     # Never leak API key plaintext unnecessarily while indicating configured status
     safe_cfg = dict(cfg)
     safe_cfg["gpu_device"] = active_dev
@@ -8327,6 +8442,7 @@ def api_status() -> dict[str, Any]:
             "elapsed_text": fmt_elapsed(TASKS.elapsed_sec) if TASKS.elapsed_sec else "",
             "last_error": TASKS.last_error,
             "last_result": TASKS.last_result,
+            "download_items": TASKS.download_snapshot(),
         },
     }
 
@@ -8337,6 +8453,10 @@ def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
     cfg = load_config()
     models_dir = cfg.get("models_dir", "")
     doc = run_tela_doctor(models_dir) if req.fresh else get_cached_doctor(models_dir, max_age=8.0)
+    return _preview_render_plan(req, cfg, doc)
+
+
+def _preview_render_plan(req: PreviewCmdReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
     raw = dict(req.params or {})
     task_kind = (req.task or "video").strip().lower()
     if task_kind == "video":
@@ -8358,6 +8478,7 @@ def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
         ireq = ImageGenReq(**{k: v for k, v in raw.items() if k in ImageGenReq.model_fields})
         plan = compile_image_plan(ireq, cfg, doc, is_preview=True)
     plan.pop("cmd", None)
+    plan["readiness"] = _plan_readiness(plan, task_kind)
     return plan
 
 
@@ -8372,6 +8493,7 @@ def api_task_state() -> dict[str, Any]:
         "elapsed_text": fmt_elapsed(TASKS.elapsed_sec) if TASKS.elapsed_sec else "",
         "last_error": TASKS.last_error,
         "last_result": TASKS.last_result,
+        "download_items": TASKS.download_snapshot(),
         "queue": QUEUE_CTRL.snapshot(),
     }
 
@@ -9489,6 +9611,14 @@ def _is_valid_downloaded_model(file_path: Path, category: str, gpu_cc: int = 0) 
 
 
 def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int = 0) -> dict[str, Any]:
+    catalog_by_id = {m["id"]: m for m in MODEL_CATALOG}
+    targets = [catalog_by_id[mid] for mid in dict.fromkeys(model_ids) if mid in catalog_by_id]
+    with TASKS.lock:
+        TASKS.download_items = [
+            {"id": item["id"], "name": item["name"], "state": "pending", "source": "",
+             "models_dir": str(models_dir)}
+            for item in targets
+        ]
     if not check_cuda_runtime_details()["ok"]:
         TASKS.log("▶ [前置自检 1/2] 检测到缺少 CUDA 12 运行库，正在自动补齐...")
         _worker_fix_cublas()
@@ -9498,11 +9628,9 @@ def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int 
     if not model_ids:
         TASKS.log("✓ 所选模型已全部齐备！")
         return {"ok": True, "completed": []}
-    _ensure_download_sdks()
-    catalog_by_id = {m["id"]: m for m in MODEL_CATALOG}
-    targets = [catalog_by_id[mid] for mid in model_ids if mid in catalog_by_id]
     if not targets:
         raise RuntimeError("未选择有效的模型项")
+    _ensure_download_sdks()
 
     total = len(targets)
     completed: list[str] = []
@@ -9517,17 +9645,20 @@ def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int 
 
         if _is_valid_downloaded_model(final_dst, item["category"], gpu_cc=gpu_cc):
             TASKS.log(f"[{idx}/{total}] ✓ 校验完整，自动跳过：{item['name']} ({item['filename']})")
+            TASKS.set_download_item(item["id"], state="installed")
             completed.append(item["filename"])
             continue
         elif final_dst.is_file():
             TASKS.log(f"[{idx}/{total}] ⚠ 检测到不完整残缺文件，将重新下载：{item['filename']}")
 
         TASKS.log(f"[{idx}/{total}] ⬇ 准备下载：{item['name']} (约 {item['size_gb']} GB)")
+        TASKS.set_download_item(item["id"], state="downloading")
         downloaded_ok = False
 
         # Priority 1: ModelScope Domestic Aliyun CDN
         if item.get("ms_repo") and item.get("ms_path"):
             TASKS.log(f"  → 优先连接阿里云 ModelScope 源：{item['ms_repo']} ...")
+            TASKS.set_download_item(item["id"], source="ModelScope")
             ms_script = (
                 "import sys, traceback, logging\n"
                 "logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')\n"
@@ -9539,19 +9670,23 @@ def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int 
                 "    traceback.print_exc()\n"
                 "    sys.exit(1)"
             )
-            stage_dir = models_dir if "/" in item["ms_path"] else cat_dir
+            stage_dir = tmp_dl / "modelscope" / item["id"]
+            stage_dir.mkdir(parents=True, exist_ok=True)
             rc = TASKS.run_cmd([
                 sys.executable, "-u", "-c", ms_script, item["ms_repo"], item["ms_path"], str(stage_dir)
             ])
             cand_in_stage = stage_dir / item["ms_path"]
-            if rc == 0 and _is_valid_downloaded_model(final_dst, item["category"], gpu_cc=gpu_cc):
-                downloaded_ok = True
             if TASKS.cancel_flag:
                 raise RuntimeError("下载任务已取消")
-            elif rc == 0 and _is_valid_downloaded_model(cand_in_stage, item["category"], gpu_cc=gpu_cc):
-                shutil.move(str(cand_in_stage), str(final_dst))
-                downloaded_ok = True
-            else:
+            if rc == 0:
+                TASKS.set_download_item(item["id"], state="verifying")
+                if _is_valid_downloaded_model(cand_in_stage, item["category"], gpu_cc=gpu_cc):
+                    if TASKS.cancel_flag:
+                        raise RuntimeError("下载任务已取消")
+                    os.replace(cand_in_stage, final_dst)
+                    downloaded_ok = True
+            if not downloaded_ok:
+                TASKS.set_download_item(item["id"], state="downloading")
                 TASKS.log("  ⚠ ModelScope 源未完成，切换至 HF-Mirror 国内镜像源兜底...")
 
         # Priority 2 & 3: HF-Mirror then Direct HuggingFace Hub with HF_HUB_DISABLE_XET=1
@@ -9572,31 +9707,36 @@ def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int 
                 if downloaded_ok or TASKS.cancel_flag:
                     break
                 TASKS.log(f"  → 连接 {ep_label} ({ep_url})：{item['hf_repo']} ...")
+                TASKS.set_download_item(item["id"], source=ep_label)
                 rc = TASKS.run_cmd(
                     [sys.executable, "-u", "-c", hf_script, item["hf_repo"], item["hf_path"], str(tmp_dl)],
                     env={"HF_HUB_DISABLE_XET": "1", "HF_ENDPOINT": ep_url},
                 )
                 staged_file = tmp_dl / item["hf_path"]
-                if rc == 0 and _is_valid_downloaded_model(staged_file, item["category"], gpu_cc=gpu_cc):
-                    if final_dst.exists():
-                        final_dst.unlink(missing_ok=True)
-                    shutil.move(str(staged_file), str(final_dst))
+                if rc == 0 and not TASKS.cancel_flag:
+                    TASKS.set_download_item(item["id"], state="verifying")
+                    if _is_valid_downloaded_model(staged_file, item["category"], gpu_cc=gpu_cc):
+                        if TASKS.cancel_flag:
+                            raise RuntimeError("下载任务已取消")
+                        os.replace(staged_file, final_dst)
+                    else:
+                        TASKS.set_download_item(item["id"], state="downloading")
+                        continue
                     downloaded_ok = _is_valid_downloaded_model(final_dst, item["category"], gpu_cc=gpu_cc)
 
-        if TASKS.cancel_flag:
-            raise RuntimeError("下载任务已取消")
         if not downloaded_ok:
+            if TASKS.cancel_flag:
+                raise RuntimeError("下载任务已取消")
+            TASKS.set_download_item(item["id"], state="failed")
             raise RuntimeError(
                 f"下载失败或文件校验未通过：{item['name']} ({item['filename']})。"
                 "如遇 SSL/代理连接错误，请检查系统代理或取消勾选 SSL 拦截后再点击重试（支持断点续传）。"
             )
 
+        TASKS.set_download_item(item["id"], state="installed")
         TASKS.log(f"  ✓ 下载并校验就位：{final_dst}")
         completed.append(item["filename"])
 
-    # Clean up temporary HF cache only after the whole batch finishes successfully
-    if not TASKS.cancel_flag and tmp_dl.is_dir():
-        shutil.rmtree(str(tmp_dl), ignore_errors=True)
     return {"ok": True, "completed": completed}
 
 
@@ -11334,7 +11474,8 @@ def _resolve_guide_mp(
 
 
 def _raise_if_plan_blocked(plan: dict[str, Any]) -> None:
-    errs = [c["message"] for c in plan.get("conflicts", []) if c.get("severity") == "error"]
+    conflicts = plan.get("conflicts", []) + plan.get("model_conflicts", [])
+    errs = [c["message"] for c in conflicts if c.get("severity") == "error"]
     if errs:
         raise RuntimeError("参数冲突拦截（防呆保护）：" + "；".join(errs))
     for c in plan.get("conflicts", []):
@@ -12094,6 +12235,10 @@ def _enqueue_render_batch(
         "upscale": _worker_gen_upscale,
     }
     worker_fn = worker_map[kind]
+    if source == "webui":
+        readiness = _preview_render_plan(PreviewCmdReq(task=kind, params=req.model_dump()), cfg, doc)["readiness"]
+        if not readiness["ready"]:
+            raise HTTPException(status_code=400, detail="；".join(readiness["reasons"]))
     seeds = expand_batch_seeds(int(req.seed), int(req.batch_count or 1), str(req.batch_seed_mode or "random"))
     total = len(seeds)
     batch_group = uuid.uuid4().hex[:8] if total > 1 else ""

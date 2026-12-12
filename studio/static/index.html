@@ -209,7 +209,9 @@
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.22);
   }
   .btn-primary:hover:not(:disabled) { background: var(--blue-h); }
-  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+  .btn-primary:disabled, .btn-queue-add:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
+  .model-readiness { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0; font-size:13px; color:var(--ink-2); }
+  .model-readiness.is-blocked { color:var(--red); }
 
   input[type="text"], input[type="number"], input[type="password"], select, textarea {
     width: 100%; background: var(--soft); border: 1px solid var(--line);
@@ -1598,9 +1600,13 @@
       <input type="text" id="bOutName" placeholder="自定义文件名（可选，如 ep01/shot01）" oninput="syncBatchField('outName', this.value)" />
     </div>
 
+    <div class="model-readiness" id="bModelReadiness" role="status">
+      <span>正在检查当前模式的模型…</span>
+      <button type="button" class="btn btn-sm hidden" onclick="openModelReadinessDetails()">查看缺失项</button>
+    </div>
     <div class="cta-row">
-      <button class="btn-primary" id="bCta" onclick="submitGeneration()">开始人物替换</button>
-      <button type="button" class="btn-queue-add" id="bQueueAdd" title="将当前参数加入批量队列，不打断正在运行的任务" onclick="submitGeneration(false, true)">+ 加入队列</button>
+      <button class="btn-primary" id="bCta" disabled aria-describedby="bModelReadiness" onclick="submitGeneration()">开始人物替换</button>
+      <button type="button" class="btn-queue-add" id="bQueueAdd" disabled aria-describedby="bModelReadiness" title="将当前参数加入批量队列，不打断正在运行的任务" onclick="submitGeneration(false, true)">+ 加入队列</button>
     </div>
   </div>
 
@@ -2883,9 +2889,13 @@
         </label>
         <input type="text" id="pOutName" placeholder="自定义文件名（可选，如 ep01/shot01）" oninput="syncBatchField('outName', this.value)" />
       </div>
+      <div class="model-readiness" id="pModelReadiness" role="status">
+        <span>正在检查当前模式的模型…</span>
+        <button type="button" class="btn btn-sm hidden" onclick="openModelReadinessDetails()">查看缺失项</button>
+      </div>
       <div class="cta-row">
-        <button class="btn-primary" id="pCta" onclick="submitGeneration()">开始人物替换</button>
-        <button type="button" class="btn-queue-add" id="pQueueAdd" title="将当前参数加入批量队列，不打断正在运行的任务" onclick="submitGeneration(false, true)">+ 加入队列</button>
+        <button class="btn-primary" id="pCta" disabled aria-describedby="pModelReadiness" onclick="submitGeneration()">开始人物替换</button>
+        <button type="button" class="btn-queue-add" id="pQueueAdd" disabled aria-describedby="pModelReadiness" title="将当前参数加入批量队列，不打断正在运行的任务" onclick="submitGeneration(false, true)">+ 加入队列</button>
       </div>
     </div>
   </div>
@@ -3107,6 +3117,7 @@
       </div>
 
       <!-- Detailed Catalog + Incompatible Warning + Local Quantizer -->
+      <div class="sub hidden" id="mgrDownloadSummary" role="status"></div>
       <details class="fold" id="mgrDetailsFold">
         <summary id="mgrDetailsSum">展开模型明细、不兼容提示与本机 INT4 / NVFP4 自压工具</summary>
         <div style="margin-top:10px;display:flex;flex-direction:column;gap:12px;">
@@ -3891,6 +3902,7 @@ async function loadStatus() {
       openModal('modelsModal');
     }
     syncUpdateMetaFromStatus();
+    schedulePreview(true);
   } catch (e) {
     toast('加载后端状态失败：' + e.message);
   }
@@ -4121,12 +4133,10 @@ function renderTopHardware() {
     txt.textContent = `${gpuPrefix}${gpu} (${vram}G)${telaVer}${cudaTag} · 提交 ${commitAvail}G`;
   }
 
-  const precLabel = doc.is_blackwell ? '50系原生 NVFP4 / INT8' : (vram >= 20 ? 'INT4 高速 / INT8 满血' : 'INT4 轻量 / INT8 流式');
-  bT.textContent = anyReady
-    ? `就绪 · ${gpuPrefix}${gpu} (${vram}G) · 推荐 ${precLabel}`
-    : `尚未配置模型 · ${gpuPrefix}${gpu} (${vram}G)`;
-  bS.textContent = anyReady
-    ? `已发现 ${models.available_dit?.length || 0} 个主模型 · ${models.available_loras?.length || 0} 个 LoRA · 剩余提交内存 ${commitAvail} GB`
+  const installed = (models.catalog || []).filter(item => item.installed).length;
+  bT.textContent = `已安装 ${installed} 项模型 · ${gpuPrefix}${gpu} (${vram}G)`;
+  bS.textContent = installed
+    ? `已发现 ${models.available_dit?.length || 0} 个主模型 · 当前模式能否运行见「开始」按钮上方`
     : '点击右侧「选 / 下模型」关联 ComfyUI 目录或一键下载组合';
 }
 
@@ -7946,8 +7956,45 @@ function buildTaskPayload(forSubmit = false) {
   };
 }
 
+let readinessKey = "";
+let modelReadiness = null;
+
+function renderModelReadiness(result) {
+  modelReadiness = result;
+  const ready = Boolean(result?.ready);
+  const reasons = result?.reasons || [];
+  for (const prefix of ['b', 'p']) {
+    const panel = document.getElementById(prefix + 'ModelReadiness');
+    if (!panel) continue;
+    panel.classList.toggle('is-blocked', reasons.length > 0);
+    const message = panel.querySelector('span');
+    if (message) message.textContent = ready ? '当前模式模型已就绪' : (reasons.join('；') || '正在检查当前模式的模型…');
+    panel.querySelector('button')?.classList.toggle('hidden', ready || !reasons.length);
+    for (const id of [prefix + 'Cta', prefix + 'QueueAdd']) {
+      const button = document.getElementById(id);
+      if (!button) continue;
+      button.disabled = !ready;
+    }
+  }
+}
+
+function openModelReadinessDetails() {
+  openModal('modelsModal');
+  document.getElementById('mgrDetailsFold').open = true;
+}
+
 function schedulePreview(immediate = false) {
   updateStepSummaries();
+  if (appStatus) {
+    const p = buildTaskPayload(false);
+    const key = JSON.stringify([task, appStatus.config?.models_dir, p.swap_engine, p.video_submode,
+      p.image_submode, p.checkpoint, p.lora, p.lora2, p.text_encoder, p.image_vae, p.upscaler]);
+    if (key !== readinessKey) {
+      readinessKey = key;
+      renderModelReadiness(null);
+    }
+  }
+  ++previewSeq;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(runLivePreview, immediate ? 15 : 130);
 }
@@ -8183,8 +8230,9 @@ async function runLivePreview() {
     });
     if (seq !== previewSeq) return;
     renderConflictsAndVram(plan);
+    renderModelReadiness(plan.readiness);
   } catch (err) {
-    // Non-fatal fallback
+    if (seq === previewSeq) renderModelReadiness({ready: false, reasons: ['模型检查暂不可用，请刷新后重试']});
   }
 }
 
@@ -8298,6 +8346,7 @@ function confirmPreflightRun() {
 
 async function submitGeneration(skipWarningConfirm = false, queueMode = false) {
   if (_submittingGen) return;
+  if (!modelReadiness?.ready) return toast(modelReadiness?.reasons?.[0] || '正在检查当前模式的模型');
   _submittingGen = true;
   pendingQueueMode = !!queueMode;
   try {
@@ -8655,6 +8704,32 @@ function syncToggleLogBtn() {
   syncScrollBottomBtn();
 }
 
+const downloadStateLabels = {
+  pending: '未开始', downloading: '下载中', verifying: '校验并入库中',
+  installed: '已入库', failed: '失败', cancelled: '已取消'
+};
+let modelDownloadTask = null;
+
+function downloadTaskSummary(st) {
+  const items = st?.download_items || [];
+  if (!items.length) return '';
+  const done = items.filter(item => item.state === 'installed').length;
+  const active = items.find(item => ['downloading', 'verifying'].includes(item.state));
+  const failed = items.find(item => ['failed', 'cancelled'].includes(item.state));
+  const pending = items.filter(item => item.state === 'pending').length;
+  const pct = active?.state === 'downloading' ? /(?:^|:\s*)(\d{1,3})%/.exec(st.progress_text || '')?.[1] : '';
+  const current = active || failed;
+  const detail = current ? ` · ${downloadStateLabels[current.state]}${pct ? ' ' + pct + '%' : ''}：${current.name}${active?.source ? '（' + active.source + '）' : ''}` : '';
+  return `已入库 ${done}/${items.length}${detail}${!st.running && pending ? ' · ' + pending + ' 项未开始' : ''}`;
+}
+
+function renderDownloadSummary(st) {
+  const summary = document.getElementById('mgrDownloadSummary');
+  const text = downloadTaskSummary(st);
+  summary.textContent = text;
+  summary.classList.toggle('hidden', !text);
+}
+
 function startTaskWatch(resume = false) {
   bindTermScrollListener();
   userCollapsedLog = false;
@@ -8688,12 +8763,30 @@ function startTaskWatch(resume = false) {
   };
 
   clearInterval(taskPollTimer);
+  let polling = false;
+  let lastInstalledCount = -1;
+  let missedPolls = 0;
   taskPollTimer = setInterval(async () => {
+    if (polling) return;
+    polling = true;
     try {
       const st = await apiJson('/api/task');
+      missedPolls = 0;
       if (st.queue) applyQueueSnapshot(st.queue);
       document.getElementById('taskTitle').textContent = st.title || '任务执行中';
-      document.getElementById('taskProg').textContent = I18n.taskText(st.progress_text) || '';
+      const isDownload = st.task_type === 'download';
+      const downloadText = isDownload ? downloadTaskSummary(st) : '';
+      document.getElementById('taskProg').textContent = downloadText || I18n.taskText(st.progress_text) || '';
+      if (isDownload) {
+        modelDownloadTask = st;
+        renderDownloadSummary(st);
+        const completed = (st.download_items || []).filter(item => item.state === 'installed').length;
+        if (completed !== lastInstalledCount || !st.running) {
+          lastInstalledCount = completed;
+          await loadStatus();
+        }
+        if (document.getElementById('modelsModal')?.classList.contains('open')) renderModelManager();
+      }
       if (!st.running) {
         const hasActive = !!(st.queue && st.queue.active);
         const moreQueued = !!(st.queue && !st.queue.paused && (hasActive || st.queue.pending_count > 0));
@@ -8757,7 +8850,7 @@ function startTaskWatch(resume = false) {
           pendingShotRefmodAttach = null;
           pendingSingleShotIdx = -1;
           document.getElementById('taskTitle').textContent = '❌ ' + st.last_error;
-          document.getElementById('taskProg').textContent = st.elapsed_text ? `总耗时 ${st.elapsed_text} · 已中止` : '';
+          document.getElementById('taskProg').textContent = downloadText || (st.elapsed_text ? `总耗时 ${st.elapsed_text} · 已中止` : '');
           document.getElementById('logPanel').classList.remove('hidden');
           userCollapsedLog = false;
           syncToggleLogBtn();
@@ -8765,7 +8858,7 @@ function startTaskWatch(resume = false) {
           toast(st.last_error);
         } else {
           document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;
-          document.getElementById('taskProg').textContent = st.elapsed_text ? `总耗时 ${st.elapsed_text}` : '';
+          document.getElementById('taskProg').textContent = downloadText || (st.elapsed_text ? `总耗时 ${st.elapsed_text}` : '');
           toast(st.elapsed_text ? `任务已完成 · 总耗时 ${st.elapsed_text}` : '任务已完成');
           if (st.last_result && st.last_result.kind === 'update') {
             if (st.last_result.ready_to_restart) {
@@ -8774,7 +8867,7 @@ function startTaskWatch(resume = false) {
               await loadStatus();
               if (document.getElementById('updateModal')?.classList.contains('open')) renderUpdateModal();
             }
-          } else if (!(st.last_result && ['swap', 'video', 'image', 'upscale'].includes(st.last_result.kind))) {
+          } else if (!isDownload && !(st.last_result && ['swap', 'video', 'image', 'upscale'].includes(st.last_result.kind))) {
             await loadStatus();
             if (st.last_result?.refmod_name && pendingShotRefmodAttach) {
               const targetIdx = pendingShotRefmodAttach.shotIdx;
@@ -8797,7 +8890,13 @@ function startTaskWatch(resume = false) {
           }
         }
       }
-    } catch {}
+    } catch {
+      missedPolls += 1;
+      if (missedPolls >= 3) {
+        const lastProgress = downloadTaskSummary(modelDownloadTask);
+        document.getElementById('taskProg').textContent = '暂时无法刷新任务状态' + (lastProgress ? ' · ' + lastProgress : '');
+      }
+    } finally { polling = false; }
   }, 800);
 }
 
@@ -9991,6 +10090,11 @@ function renderModelManager() {
   ).join('');
 
   // Resolve exact catalog IDs for current precision & playstyles (v0.5.11+ unlocks NVFP4-AWQ on Ampere/Ada sm_86+)
+  const download = modelDownloadTask || appStatus?.task;
+  renderDownloadSummary(download);
+  const downloadStates = Object.fromEntries((download?.download_items || [])
+    .filter(item => item.models_dir === savedDir)
+    .map(item => [item.id, item.state]));
   const catById = Object.fromEntries((m.catalog || []).map(c => [c.id, c]));
   const teNvfp4Ok = doc.is_blackwell || (!!tCaps.text_nvfp4_ampere && (doc.gpu_cc || 0) >= 86);
   const teId = (mgrPrec === 'nvfp4' && teNvfp4Ok) ? 'qwen3vl_nvfp4_awq' : (mgrPrec === 'int4' ? 'qwen3vl_int4' : 'qwen3vl_int8');
@@ -10035,13 +10139,14 @@ function renderModelManager() {
 
   document.getElementById('mgrPkgGrid').innerHTML = pkgDefs.map(p => {
     const on = mgrPkgs.has(p.id);
-    const allInst = p.ids.every(id => catById[id]?.installed);
-    const missGb = p.ids.reduce((a, id) => a + (catById[id]?.installed ? 0 : (catById[id]?.size_gb || 0)), 0);
+    const pkgIds = p.id.startsWith('upscale_') ? p.ids : [...coreIds, ...p.ids];
+    const allInst = pkgIds.every(id => catById[id]?.installed);
+    const missGb = pkgIds.reduce((a, id) => a + (catById[id]?.installed ? 0 : (catById[id]?.size_gb || 0)), 0);
     return `
       <div class="pkg ${on ? 'on' : ''}" onclick="togglePkg('${p.id}')">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <strong style="font-size:13.5px;">${p.title}</strong>
-          <span class="badge ${allInst ? 'b-green' : (on ? 'b-blue' : '')}">${allInst ? '已就绪' : (on ? '已选' : '未选')}</span>
+          <span class="badge ${allInst ? 'b-green' : (on ? 'b-blue' : '')}">${allInst ? '文件已齐' : (on ? '已选' : '未选')}</span>
         </div>
         <div class="sub">${p.sub}</div>
         <div class="mono" style="font-size:12px;font-weight:700;margin-top:2px;">${allInst ? '0 GB 待下' : '+' + missGb.toFixed(1) + ' GB'}</div>
@@ -10080,13 +10185,17 @@ function renderModelManager() {
   });
   document.getElementById('mgrCatalogList').innerHTML = sortedCat.map(c => {
     const isReq = wantIds.has(c.id);
+    const dlState = downloadStates[c.id];
+    const dlActive = ['downloading', 'verifying'].includes(dlState);
+    const label = c.installed ? '已入库' : (dlActive || ['failed', 'cancelled'].includes(dlState))
+      ? downloadStateLabels[dlState] : (c.has_download_cache ? '缓存待校验' : (dlState ? downloadStateLabels[dlState] : '未安装'));
     return `
     <div class="cat-row${isReq ? ' cat-req' : ''}">
       <div style="min-width:0;flex:1;">
-        <div><b>${esc(c.name)}</b> ${isReq ? '<span class="badge b-amber">本组合必需</span> ' : ''}<span class="badge ${c.installed ? 'b-green' : 'b-blue'}">${c.installed ? '已安装' : esc(c.badge)}</span></div>
+        <div><b>${esc(c.name)}</b> ${isReq ? '<span class="badge b-amber">本组合必需</span> ' : ''}<span class="badge ${c.installed ? 'b-green' : 'b-blue'}">${esc(label)}</span></div>
         <div class="sub mono" style="overflow:hidden;text-overflow:ellipsis;">${esc(c.category)}/${esc(c.filename)} · ${c.size_gb} GB</div>
       </div>
-      ${c.installed ? '' : `<button class="btn btn-sm" onclick="downloadSingleModel('${esc(c.id)}')">单独下载</button>`}
+      ${c.installed || dlActive ? '' : `<button class="btn btn-sm" onclick="downloadSingleModel('${esc(c.id)}')">单独下载</button>`}
     </div>`;
   }).join('');
 
