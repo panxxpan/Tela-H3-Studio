@@ -3071,7 +3071,10 @@
       </div>
       <div id="mgrFfmpegBar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;border-radius:9px;background:var(--soft);border:1px solid var(--line);font-size:12px;">
         <span id="mgrFfmpegTxt">FFmpeg 检测中...</span>
-        <button type="button" class="btn btn-sm" id="mgrFfmpegBtn" onclick="upgradeFullFfmpeg()">升级完整版并写入 PATH</button>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="btn btn-sm" onclick="configureFfmpeg()">校准 FFmpeg</button>
+          <button type="button" class="btn btn-sm" onclick="configureFfmpeg(true)">更新 FFmpeg</button>
+        </div>
       </div>
       <div id="mgrTelaVerNote" class="sync-note hidden">
         <span id="mgrTelaVerTxt"></span>
@@ -3087,8 +3090,10 @@
         <div style="display:flex;gap:7px;">
           <input type="text" id="mgrDirInput" placeholder="如 D:\Tela_Models 或 C:\ComfyUI\models" style="flex:1;background:var(--surface);" />
           <button class="btn btn-sm" onclick="browseFolder('mgrDirInput')">浏览</button>
-          <button class="btn btn-sm btn-blue" onclick="applyComfyDir()">关联 / 扫描目录</button>
+          <button type="button" class="btn btn-sm" onclick="scanModelDirectory()">扫描目录</button>
+          <button type="button" class="btn btn-sm btn-blue" onclick="applyComfyDir()">关联目录</button>
         </div>
+        <div class="sub" id="mgrDirectoryScanResult" role="status"></div>
         <div class="pill-row" id="mgrDrivesRow"></div>
       </div>
 
@@ -3353,9 +3358,12 @@
           <div class="lbl" style="margin:0;"><span>FFmpeg 音视频组件与系统环境变量</span></div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span id="cfgFfmpegStatus" style="font-size:12px;">FFmpeg 状态检测中...</span>
-            <button type="button" class="btn btn-sm" onclick="upgradeFullFfmpeg()">升级完整版并写入系统 PATH</button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-sm" onclick="configureFfmpeg()">校准 FFmpeg</button>
+              <button type="button" class="btn btn-sm" onclick="configureFfmpeg(true)">更新 FFmpeg</button>
+            </div>
           </div>
-          <div class="sub">自动拉取 BtbN 完整 GPL 静态包（含 libx264 / libx265 / aac），并注册至当前用户 PATH。</div>
+          <div class="sub">校准优先使用本机可用的 FFmpeg，缺失时自动补齐。更新会重新下载完整版。</div>
         </div>
       </div>
 
@@ -9947,17 +9955,15 @@ function renderModelManager() {
   if (issues.length) document.getElementById('mgrEnvWarnTxt').textContent = '环境提示：' + issues.join(' · ');
 
   const ffTxt = document.getElementById('mgrFfmpegTxt');
-  const ffBtn = document.getElementById('mgrFfmpegBtn');
-  if (ffTxt && ffBtn) {
+  if (ffTxt) {
     if (env.ffmpeg_ok && env.ffmpeg_full_build && env.ffmpeg_in_path) {
       ffTxt.innerHTML = `✅ FFmpeg 完整版已就绪并已写入 PATH（<span class="mono" data-i18n-skip>${esc(env.ffmpeg_version || 'GPL')}</span>）`;
-      ffBtn.textContent = '重新校准 / 更新';
     } else if (env.ffmpeg_ok) {
-      ffTxt.innerHTML = `⚠ 当前 FFmpeg ${env.ffmpeg_full_build ? '尚未写入用户 PATH' : '非完整 GPL 版'}，建议一键升级`;
-      ffBtn.textContent = '升级完整版并写入 PATH';
+      ffTxt.textContent = env.ffmpeg_full_build
+        ? '⚠ FFmpeg 尚未写入用户 PATH，请校准。'
+        : '⚠ FFmpeg 配置待补齐，请校准。';
     } else {
       ffTxt.textContent = '❌ 尚未配置可用 FFmpeg（视频处理必需）';
-      ffBtn.textContent = '一键下载完整版 + 写入 PATH';
     }
   }
 
@@ -10118,14 +10124,30 @@ async function applyComfyDir() {
     let res;
     try {
       res = await apiJson('/api/setup-comfyui', { method: 'POST', body: JSON.stringify({ path }) });
-      toast(`已安全只读扫描目录，识别 ${res.scan?.available_dit?.length || 0} 个可用模型（直接读取原路径，不建硬链接）`);
+      toast('已关联模型目录：' + res.models_dir);
     } catch {
       res = await apiJson('/api/setup-newbie', { method: 'POST', body: JSON.stringify({ path }) });
       toast('已创建并设置模型目录：' + res.models_dir);
     }
     await loadStatus();
     renderModelManager();
+    document.getElementById('mgrDirectoryScanResult').textContent = '当前模型目录：' + res.models_dir;
   } catch (err) { toast(err.message); }
+}
+
+async function scanModelDirectory() {
+  const path = document.getElementById('mgrDirInput').value.trim();
+  if (!path) return toast('请先输入或选择文件夹路径');
+  const result = document.getElementById('mgrDirectoryScanResult');
+  result.textContent = '正在扫描目录…';
+  try {
+    const res = await apiJson('/api/scan-model-directory', { method: 'POST', body: JSON.stringify({ path }) });
+    result.textContent = `${res.models_dir} · 已识别 ${res.installed_count} 项目录模型，${res.checkpoint_count} 个主模型`;
+    if (path === appStatus?.config?.models_dir) {
+      await loadStatus();
+      renderModelManager();
+    }
+  } catch (err) { result.textContent = '扫描失败：' + err.message; }
 }
 
 async function downloadSelectedBundle() {
@@ -10162,14 +10184,14 @@ async function fixAllEnv() {
   } catch (err) { toast(err.message); }
 }
 
-async function upgradeFullFfmpeg() {
+async function configureFfmpeg(forceUpdate = false) {
   try {
-    await apiJson('/api/fix-ffmpeg?force=true', { method: 'POST' });
+    await apiJson(forceUpdate ? '/api/fix-ffmpeg?force=true' : '/api/fix-ffmpeg', { method: 'POST' });
     ['modelsModal', 'settingsModal'].forEach(id => {
       if (document.getElementById(id)?.classList.contains('open')) closeModal(id);
     });
     startTaskWatch();
-    toast('已启动下载最新完整版 FFmpeg 并写入用户 PATH');
+    toast(forceUpdate ? '已启动下载最新完整版 FFmpeg 并写入用户 PATH' : '已开始校准 FFmpeg');
   } catch (err) { toast(err.message); }
 }
 

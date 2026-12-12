@@ -8578,6 +8578,27 @@ def _resolve_comfy_models_dir(raw_path: str) -> Path:
     return p
 
 
+@app.post("/api/scan-model-directory")
+def api_scan_model_directory(req: ComfySetupReq) -> dict[str, Any]:
+    if not req.path.strip().strip('"').strip():
+        raise HTTPException(status_code=400, detail="请先选择或输入模型目录路径")
+    models_dir = _resolve_comfy_models_dir(req.path)
+    if not models_dir.is_dir():
+        raise HTTPException(status_code=400, detail=f"找不到目录：{models_dir}")
+    cfg = load_config()
+    doc = get_cached_doctor(cfg.get("models_dir", ""))
+    scan = scan_models_directory(
+        models_dir,
+        gpu_cc=doc.get("gpu_cc", 0),
+        tela_version=str(doc.get("tela_version") or ""),
+    )
+    return {
+        "models_dir": str(models_dir),
+        "installed_count": sum(bool(item["installed"]) for item in scan["catalog"]),
+        "checkpoint_count": len(scan["available_dit"]),
+    }
+
+
 @app.post("/api/setup-comfyui")
 def api_setup_comfyui(req: ComfySetupReq) -> dict[str, Any]:
     if not req.path.strip():
