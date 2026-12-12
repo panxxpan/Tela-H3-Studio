@@ -40,7 +40,7 @@
     --sh: 0 4px 20px rgba(16, 24, 40, 0.045);
     --r: 14px;
     --topbar-h: 54px;
-    --hwbar-h: 28px;
+    --hwbar-h: 0px;
     --rail-h: 0px;
   }
   select option { background-color: var(--surface); color: var(--ink); }
@@ -60,41 +60,72 @@
 
   /* ================= TOPBAR ================= */
   .topbar {
-    min-height: 54px; padding: 6px 18px;
+    min-height: 54px; padding: 6px 16px;
     background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--line);
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    flex-wrap: nowrap; row-gap: 6px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; column-gap: 10px; row-gap: 6px;
     position: sticky; top: 0; z-index: 45;
   }
-  .top-l, .top-r { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
-  .top-l { flex: 1 1 auto; }
-  .top-r { flex: 0 1 auto; justify-content: flex-end; }
-  .hwbar {
-    position: sticky; top: var(--topbar-h, 54px); z-index: 40;
-    min-height: 28px; padding: 4px 18px;
-    background: rgba(248, 250, 252, 0.95); backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums;
+  .top-l { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; overflow: hidden; flex-wrap: nowrap; justify-self: start; }
+  .top-r { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; flex-wrap: nowrap; justify-self: end; }
+  .btn-guide {
+    background: var(--blue-s); border-color: var(--blue-l); color: var(--blue);
   }
-  .hw-l, .hw-r { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .hw-l { flex-wrap: wrap; }
-  .hw-r { flex-shrink: 1; overflow: hidden; }
-  .hw-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .hw-k { color: var(--ink-3); font-weight: 600; font-size: 11px; letter-spacing: 0.02em; }
-  .hw-val { color: var(--ink); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
-  .hw-sep { color: var(--line-hover); user-select: none; }
+  .btn-guide:hover:not(:disabled) { background: #DBEAFE; border-color: var(--blue); }
+
+  /* Floating Right-Docked Collapsible Hardware Monitor */
+  .hw-dock {
+    position: fixed; right: 0; top: calc(var(--topbar-h, 54px) + var(--rail-h, 0px) + 12px); z-index: 42;
+    display: flex; align-items: flex-start; pointer-events: none; transition: top 0.18s ease;
+  }
+  .hw-dock > * { pointer-events: auto; }
+  .hw-dock-toggle {
+    width: 26px; min-height: 76px; padding: 8px 3px;
+    border-radius: 11px 0 0 11px; border: 1px solid var(--line); border-right: none;
+    background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(12px);
+    box-shadow: -4px 4px 14px rgba(15, 23, 42, 0.08);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+    cursor: pointer; color: var(--ink-2); transition: background 0.15s, color 0.15s;
+  }
+  .hw-dock-toggle:hover { background: var(--blue-s); color: var(--blue); border-color: var(--blue-l); }
+  .hw-dock-arrow { font-size: 14px; font-weight: 700; line-height: 1; }
+  .hw-dock-mini {
+    writing-mode: vertical-rl; font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums;
+  }
+  .hw-dock:not(.collapsed) .hw-dock-mini { display: none; }
+  .hw-dock-panel {
+    width: 232px; padding: 10px 12px;
+    border-radius: 0 0 0 12px; border: 1px solid var(--line); border-right: none;
+    background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px);
+    box-shadow: -6px 8px 24px rgba(15, 23, 42, 0.11);
+    display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums;
+  }
+  .hw-dock.collapsed .hw-dock-panel { display: none; }
+  .hw-dock-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink); }
+  .hw-dock-title { display: inline-flex; align-items: center; gap: 6px; }
+  .hw-dock-list { display: flex; flex-direction: column; gap: 7px; }
+  .hw-meter { display: flex; flex-direction: column; gap: 3px; }
+  .hw-m-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .hw-k { color: var(--ink-3); font-weight: 700; font-size: 10.5px; letter-spacing: 0.03em; }
+  .hw-val { color: var(--ink); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; white-space: nowrap; }
+  .hw-track { width: 100%; height: 8px; border-radius: 99px; background: var(--bg); border: 1px solid rgba(15, 23, 42, 0.06); overflow: hidden; }
+  .hw-fill { height: 100%; width: 0%; border-radius: 99px; transition: width 0.35s ease, background 0.25s ease; }
+  .hw-fill-gpu { background: linear-gradient(90deg, #60A5FA, #2563EB); }
+  .hw-fill-vram { background: linear-gradient(90deg, #34D399, #059669); }
+  .hw-fill-cpu { background: linear-gradient(90deg, #A78BFA, #6366F1); }
+  .hw-fill-ram { background: linear-gradient(90deg, #22D3EE, #0891B2); }
+  .hw-fill[data-lvl="warn"] { background: linear-gradient(90deg, #FBBF24, #D97706); }
+  .hw-fill[data-lvl="hot"] { background: linear-gradient(90deg, #F87171, #DC2626); }
+  .hw-dock-foot { padding-top: 2px; border-top: 1px solid var(--line); }
+  .hw-dock-foot:has(.hw-run.empty) { display: none; }
   .hw-run {
-    display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding: 1px 8px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line);
-    color: var(--ink-2); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 2px 7px; border-radius: 7px; background: var(--soft); border: 1px solid var(--line);
+    color: var(--ink-2); font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .hw-run.empty { display: none; }
-  @media (max-width: 960px) {
-    .hwbar { position: static; top: auto; padding: 4px 12px; flex-wrap: wrap; row-gap: 3px; }
-    .hw-run { max-width: 100%; }
-  }
   .logo {
     width: 30px; height: 30px; border-radius: 9px;
     background: var(--ink); color: #fff;
@@ -156,43 +187,58 @@
     padding: 4px 10px; border-radius: 99px;
     background: var(--soft); border: 1px solid var(--line);
     font-size: 12px; color: var(--ink-2); cursor: pointer; transition: 0.15s; white-space: nowrap;
-    max-width: 280px; overflow: hidden; text-overflow: ellipsis;
+    max-width: 260px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis;
   }
   .gpu-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 1480px) {
-    .topbar { padding: 6px 12px; gap: 6px; }
-    .top-l, .top-r { gap: 5px; }
-    .gpu-chip { max-width: 210px; padding: 4px 8px; font-size: 11.5px; }
+  @media (max-width: 1520px) {
+    .topbar { padding: 5px 12px; column-gap: 8px; }
+    .top-l { gap: 6px; }
+    .top-r { gap: 4px; }
+    .gpu-chip { max-width: 170px; padding: 4px 8px; font-size: 11.5px; }
     .task-tab { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
-    .mode-btn { padding: 4px 8px; font-size: 12px; white-space: nowrap; }
-    .top-r .btn { padding: 6px 9px; font-size: 12px; white-space: nowrap; }
+    .mode-btn { padding: 4px 7px; font-size: 12px; white-space: nowrap; }
+    .top-r .btn { padding: 5px 8px; font-size: 12px; white-space: nowrap; }
   }
-  @media (max-width: 1260px) {
-    .topbar { padding: 5px 10px; gap: 5px; }
-    .top-l, .top-r { gap: 4px; }
-    .gpu-chip { max-width: 148px; padding: 3px 7px; font-size: 11px; }
-    .task-tab { padding: 4px 8px; font-size: 12px; }
-    .mode-btn { padding: 3px 7px; font-size: 11.5px; }
-    .top-r .btn { padding: 5px 8px; font-size: 11.5px; }
+  @media (max-width: 1380px) {
+    .topbar { padding: 5px 8px; column-gap: 4px; }
+    .top-l { gap: 4px; }
+    .top-r { gap: 3px; }
+    .brand { font-size: 13px; }
+    .gpu-chip { max-width: 110px; padding: 3px 6px; font-size: 11px; }
+    .task-tab { padding: 4px 7px; font-size: 12px; }
+    .mode-btn { padding: 3px 5px; font-size: 11px; }
+    .top-r .btn { padding: 4px 5px; font-size: 11px; gap: 3px; }
+    .language-switch { gap: 2px; }
+    .language-switch button { font-size: 11px; padding: 2px 1px; }
   }
-  @media (max-width: 1120px) {
-    .topbar { padding: 5px 8px; gap: 4px; }
-    .top-l, .top-r { gap: 3px; }
-    .gpu-chip { max-width: 108px; padding: 3px 6px; font-size: 10.5px; }
-    .task-tab { padding: 4px 6px; font-size: 11.5px; }
-    .mode-btn { padding: 3px 6px; font-size: 11px; }
-    .top-r .btn { padding: 4px 6px; font-size: 11px; }
+  @media (max-width: 1220px) {
+    .topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "left right"
+        "tabs tabs";
+      padding: 6px 12px; column-gap: 8px; row-gap: 6px;
+    }
+    .top-l { grid-area: left; }
+    .top-r { grid-area: right; flex-wrap: wrap; justify-content: flex-end; }
+    .task-tabs { grid-area: tabs; justify-self: center; }
   }
-  @media (max-width: 960px) {
-    .topbar { flex-wrap: wrap; padding: 6px 12px; gap: 6px; }
-    .top-l, .top-r { flex-wrap: wrap; }
+  @media (max-width: 840px) {
+    .topbar {
+      grid-template-columns: 1fr;
+      grid-template-areas:
+        "left"
+        "right"
+        "tabs";
+    }
+    .top-r { justify-self: start; }
   }
   .gpu-chip:hover { border-color: var(--line-hover); color: var(--ink); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
   .dot.warn { background: var(--amber); }
   .dot.err { background: var(--red); }
 
-  .task-tabs { display: flex; gap: 4px; padding: 4px; background: #EEF1F6; border-radius: 11px; }
+  .task-tabs { display: flex; gap: 4px; padding: 4px; background: #EEF1F6; border-radius: 11px; justify-self: center; flex-shrink: 0; }
   .task-tab {
     border: none; background: transparent; color: var(--ink-2);
     padding: 6px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
@@ -541,7 +587,21 @@
   .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
   #proView .stack { gap: 10px; }
-  #proView .card { padding: 14px 16px; scroll-margin-top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + var(--rail-h, 42px) + 14px); }
+  #proView .card { padding: 14px 16px; transition: border-color 0.18s, box-shadow 0.18s; scroll-margin-top: calc(var(--topbar-h, 54px) + var(--rail-h, 46px) + 18px); }
+  #proView .card:not(.collapsed) {
+    border-color: rgba(37, 99, 235, 0.28);
+    box-shadow: 0 4px 16px rgba(37, 99, 235, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  #proView .card:not(.collapsed) > .pipe-hd {
+    margin: -14px -16px 13px;
+    padding: 11px 16px;
+    border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;
+    background: linear-gradient(180deg, #F5F8FF 0%, #ECF3FE 100%);
+    border-bottom: 1px solid #D9E6FD;
+    box-shadow: 0 1px 4px rgba(37, 99, 235, 0.06);
+  }
+  #proView .card:not(.collapsed) > .pipe-hd .pipe-tag { background: var(--blue); color: #fff; }
+  #proView .card.collapsed:hover { border-color: var(--line-hover); background: #FCFDFE; }
   #proView .card > .pipe-hd { cursor: pointer; user-select: none; }
   #proView .card.collapsed > *:not(.pipe-hd) { display: none !important; }
   #proView .card.collapsed > .pipe-hd { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
@@ -559,33 +619,34 @@
   #proView .card.collapsed .pipe-hd > :not(.step-t):not(.step-sum) { display: none !important; }
 
   .p-rail {
-    position: sticky; top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px)); z-index: 35;
+    position: sticky; top: calc(var(--topbar-h, 54px) + 6px); z-index: 35;
     max-width: 1576px; margin: 10px auto 0; padding: 6px 9px; border-radius: 12px;
     display: flex; flex-direction: row; align-items: center; gap: 4px; flex-wrap: nowrap;
-    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
+    overflow: hidden;
     background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(10px);
     border: 1px solid var(--line); box-shadow: var(--sh-sm);
   }
-  .p-rail > * { flex-shrink: 0; white-space: nowrap; }
   @media (max-width: 1620px) { .p-rail { margin: 10px 22px 0; } }
   @media (max-width: 1180px) { .p-rail { margin: 10px 16px 0; } }
   @media (max-width: 960px) { .p-rail { margin: 8px 12px 0; } }
   .rail-cap { font-size: 11.5px; font-weight: 700; color: var(--ink-3); padding: 0 6px 0 3px; white-space: nowrap; flex-shrink: 0; }
   .rail-btn {
-    border: 1px solid transparent; background: transparent; padding: 5px 9px; border-radius: 9px;
-    text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: 0.15s;
-    white-space: nowrap; flex-shrink: 0;
+    border: 1px solid transparent; background: transparent; padding: 5px 8px; border-radius: 9px;
+    text-align: left; cursor: pointer; display: flex; align-items: center; gap: 7px; transition: 0.15s;
+    flex: 1 1 0; min-width: 0; overflow: hidden;
   }
   .rail-btn:hover { background: var(--soft); border-color: var(--line); }
   .rail-btn.active { background: var(--blue-s); border-color: var(--blue-l); box-shadow: var(--sh-sm); }
-  .rail-btn > div { display: flex; align-items: baseline; gap: 5px; }
+  .rail-btn > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
   .rail-num {
     width: 21px; height: 21px; border-radius: 6px; background: var(--bg); color: var(--ink-3);
     font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
   .rail-btn.active .rail-num { background: var(--blue); color: #fff; }
-  .rail-t { font-size: 12px; font-weight: 700; }
-  .rail-s { font-size: 10.5px; color: var(--ink-3); }
+  .rail-t { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+  .rail-s { font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  @media (max-width: 1120px) { .rail-s { display: none; } }
+  @media (max-width: 960px) { .rail-cap { display: none; } .rail-btn { padding: 4px 6px; gap: 5px; } }
 
   /* @ Reference Autocomplete Popover */
   .ref-pop {
@@ -692,17 +753,17 @@
     background: #fff; border: 1px solid var(--line); border-radius: var(--r);
     padding: 18px; box-shadow: var(--sh);
     display: flex; flex-direction: column; gap: 14px;
-    position: sticky; top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + 12px);
+    position: sticky; top: calc(var(--topbar-h, 54px) + 12px);
   }
   @media (min-width: 961px) {
     #beginnerView .stage-card {
-      top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + 12px);
-      max-height: calc(100vh - var(--topbar-h, 54px) - var(--hwbar-h, 28px) - 36px);
+      top: calc(var(--topbar-h, 54px) + 12px);
+      max-height: calc(100vh - var(--topbar-h, 54px) - 36px);
       overflow-y: auto; scrollbar-width: thin;
     }
     #proView .stage-card {
-      top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + var(--rail-h, 42px) + 10px);
-      max-height: calc(100vh - var(--topbar-h, 54px) - var(--hwbar-h, 28px) - var(--rail-h, 42px) - 36px);
+      top: calc(var(--topbar-h, 54px) + var(--rail-h, 46px) + 14px);
+      max-height: calc(100vh - var(--topbar-h, 54px) - var(--rail-h, 46px) - 40px);
       overflow-y: auto; scrollbar-width: thin;
     }
   }
@@ -1065,8 +1126,25 @@
     background: #0F1623; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(59,130,246,0.18);
   }
   html[data-theme="dark"] select option { background: #131A26; color: #F1F5F9; }
-  html[data-theme="dark"] .hwbar { background: rgba(17, 24, 38, 0.94); border-bottom-color: var(--line); color: var(--ink-2); }
+  html[data-theme="dark"] .btn-guide { background: rgba(59, 130, 246, 0.16); border-color: rgba(96, 165, 250, 0.38); color: #93C5FD; }
+  html[data-theme="dark"] .btn-guide:hover:not(:disabled) { background: rgba(59, 130, 246, 0.28); border-color: #60A5FA; }
+  html[data-theme="dark"] .hw-dock-toggle { background: rgba(17, 24, 38, 0.94); border-color: var(--line); color: var(--ink-2); box-shadow: -4px 4px 16px rgba(0, 0, 0, 0.42); }
+  html[data-theme="dark"] .hw-dock-toggle:hover { background: #1D293E; color: #93C5FD; border-color: rgba(96, 165, 250, 0.45); }
+  html[data-theme="dark"] .hw-dock-panel { background: rgba(17, 24, 38, 0.96); border-color: var(--line); box-shadow: -6px 10px 28px rgba(0, 0, 0, 0.52); }
+  html[data-theme="dark"] .hw-dock-foot { border-top-color: var(--line); }
+  html[data-theme="dark"] .hw-track { background: #1E293B; border-color: rgba(255, 255, 255, 0.06); }
   html[data-theme="dark"] .hw-run { background: #0E1522; border-color: #2B3B54; color: #CBD5E1; }
+  html[data-theme="dark"] #proView .card:not(.collapsed) {
+    border-color: rgba(96, 165, 250, 0.34);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(59, 130, 246, 0.14);
+  }
+  html[data-theme="dark"] #proView .card:not(.collapsed) > .pipe-hd {
+    background: linear-gradient(180deg, rgba(37, 99, 235, 0.18) 0%, rgba(24, 34, 52, 0.92) 100%);
+    border-bottom-color: rgba(96, 165, 250, 0.24);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+  }
+  html[data-theme="dark"] #proView .card:not(.collapsed) > .pipe-hd .pipe-tag { background: #3B82F6; color: #FFFFFF; }
+  html[data-theme="dark"] #proView .card.collapsed:hover { border-color: var(--line-hover); background: #172030; }
   html[data-theme="dark"] .pg-fold { background: #121A28; border-color: #26344B; }
   html[data-theme="dark"] .pg-fold-body { border-top-color: #26344B; color: #CBD5E1; }
   html[data-theme="dark"] .pg-table th { background: #182336; color: #F1F5F9; border-color: #26344B; }
@@ -1141,6 +1219,13 @@
     <div class="logo">T</div>
     <span class="brand">Tela Studio <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')">v0.4.11</button></span>
     <button type="button" class="upd-pill hidden" id="topUpdPill" title="查看新版本更新详情" onclick="openModal('updateModal')"></button>
+    <div class="language-switch" role="group" aria-label="Language / 语言" data-i18n-skip>
+      <button type="button" data-language="zh-CN" lang="zh-CN" title="简体中文" aria-pressed="true" onclick="I18n.setLanguage('zh-CN')">简体</button>
+      <span aria-hidden="true">|</span>
+      <button type="button" data-language="zh-TW" lang="zh-TW" title="繁體中文" aria-pressed="false" onclick="I18n.setLanguage('zh-TW')">繁體</button>
+      <span aria-hidden="true">|</span>
+      <button type="button" data-language="en" lang="en" title="English" aria-pressed="false" onclick="I18n.setLanguage('en')">EN</button>
+    </div>
     <button class="gpu-chip" onclick="openModal('modelsModal')">
       <span class="dot" id="topDot"></span>
       <span id="topGpuTxt">正在检测显卡与内存...</span>
@@ -1155,18 +1240,15 @@
   </nav>
 
   <div class="top-r">
-    <div class="language-switch" role="group" aria-label="Language / 语言" data-i18n-skip>
-      <button type="button" data-language="zh-CN" lang="zh-CN" title="简体中文" aria-pressed="true" onclick="I18n.setLanguage('zh-CN')">简体</button>
-      <span aria-hidden="true">|</span>
-      <button type="button" data-language="zh-TW" lang="zh-TW" title="繁體中文" aria-pressed="false" onclick="I18n.setLanguage('zh-TW')">繁體</button>
-      <span aria-hidden="true">|</span>
-      <button type="button" data-language="en" lang="en" title="English" aria-pressed="false" onclick="I18n.setLanguage('en')">EN</button>
-    </div>
     <div class="mode-pill">
       <button class="mode-btn active" id="btn-beg" onclick="setMode('beginner', true)">新手模式</button>
       <button class="mode-btn" id="btn-pro" onclick="setMode('pro', true)">专业模式</button>
     </div>
     <button type="button" class="btn" id="btnTaskDrawer" onclick="openTaskDrawer('queue')">任务队列<span class="q-badge idle mono" id="taskDrawerBadge" data-i18n-skip>0</span></button>
+    <button type="button" class="btn btn-guide" id="btnPromptGuideTop" title="打开 MiniMax H3 提示词编写参考手册" onclick="openPromptGuideModal()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+      <span>参考手册</span>
+    </button>
     <button class="btn" onclick="openModal('modelsModal')">模型管家</button>
     <button class="btn" onclick="openModal('settingsModal')">设置</button>
     <button type="button" class="btn btn-icon" id="btnThemeToggle" title="切换暗色 / 浅色模式" aria-label="切换暗色 / 浅色模式" onclick="toggleTheme()">
@@ -1175,20 +1257,39 @@
     </button>
   </div>
 </header>
-<div class="hwbar" id="hwBar">
-  <div class="hw-l">
-    <span class="hw-item"><span class="hw-k">GPU</span> <span class="hw-val" id="hwGpu">--</span></span>
-    <span class="hw-sep">·</span>
-    <span class="hw-item"><span class="hw-k">VRAM</span> <span class="hw-val" id="hwVram">--</span></span>
-    <span class="hw-sep">·</span>
-    <span class="hw-item"><span class="hw-k">CPU</span> <span class="hw-val" id="hwCpu">--</span></span>
-    <span class="hw-sep">·</span>
-    <span class="hw-item"><span class="hw-k">RAM</span> <span class="hw-val" id="hwRam">--</span></span>
+<aside class="hw-dock" id="hwDock" aria-label="硬件监控">
+  <button type="button" class="hw-dock-toggle" id="hwDockToggle" onclick="toggleHwDock()" title="折叠硬件监控" aria-expanded="true">
+    <span class="hw-dock-arrow" id="hwDockArrow" data-i18n-skip>›</span>
+    <span class="hw-dock-mini" id="hwDockMini" data-i18n-skip>--</span>
+  </button>
+  <div class="hw-dock-panel">
+    <div class="hw-dock-hd">
+      <span class="hw-dock-title"><span class="dot" id="hwDockDot"></span><span>硬件监控</span></span>
+      <button type="button" class="btn btn-sm" style="padding:2px 8px;font-size:11px;min-height:22px;" onclick="toggleHwDock()">收起</button>
+    </div>
+    <div class="hw-dock-list">
+      <div class="hw-meter">
+        <div class="hw-m-top"><span class="hw-k">GPU</span><span class="hw-val" id="hwGpu">--</span></div>
+        <div class="hw-track"><div class="hw-fill hw-fill-gpu" id="hwGpuBar"></div></div>
+      </div>
+      <div class="hw-meter">
+        <div class="hw-m-top"><span class="hw-k">VRAM</span><span class="hw-val" id="hwVram">--</span></div>
+        <div class="hw-track"><div class="hw-fill hw-fill-vram" id="hwVramBar"></div></div>
+      </div>
+      <div class="hw-meter">
+        <div class="hw-m-top"><span class="hw-k">CPU</span><span class="hw-val" id="hwCpu">--</span></div>
+        <div class="hw-track"><div class="hw-fill hw-fill-cpu" id="hwCpuBar"></div></div>
+      </div>
+      <div class="hw-meter">
+        <div class="hw-m-top"><span class="hw-k">RAM</span><span class="hw-val" id="hwRam">--</span></div>
+        <div class="hw-track"><div class="hw-fill hw-fill-ram" id="hwRamBar"></div></div>
+      </div>
+    </div>
+    <div class="hw-dock-foot">
+      <span class="hw-run empty" id="hwRun" title=""></span>
+    </div>
   </div>
-  <div class="hw-r">
-    <span class="hw-run empty" id="hwRun" title=""></span>
-  </div>
-</div>
+</aside>
 
 <!-- ================= LIVE TASK PROGRESS & TERMINAL BANNER ================= -->
 <div class="task-banner hidden" id="taskBanner">
@@ -4404,7 +4505,7 @@ function closeModal(id) {
   if (id === 'modelsModal') {
     const banner = modal.querySelector('#taskBanner');
     if (banner) {
-      const anchor = document.getElementById('hwBar') || document.querySelector('.topbar');
+      const anchor = document.querySelector('.topbar');
       if (anchor) anchor.after(banner);
       if (logAutoScroll) scrollTermToBottom(true);
     }
@@ -4425,23 +4526,17 @@ function syncLayoutStickyOffsets() {
   const root = document.documentElement;
   if (!root || !root.style) return;
   const tb = document.querySelector('.topbar');
-  const hw = document.getElementById('hwBar');
   const rail = document.getElementById('proRail');
   const tbH = (tb && typeof tb.getBoundingClientRect === 'function')
     ? Math.max(0, Math.round(tb.getBoundingClientRect().height))
     : 54;
-  let hwH = 0;
-  if (hw && typeof hw.getBoundingClientRect === 'function' && !hw.classList?.contains('hidden')) {
-    const hwPos = typeof getComputedStyle === 'function' ? (getComputedStyle(hw)?.position || 'sticky') : 'sticky';
-    if (hwPos === 'sticky') hwH = Math.max(0, Math.round(hw.getBoundingClientRect().height));
-  }
   let railH = 0;
   if (rail && mode === 'pro' && typeof rail.getBoundingClientRect === 'function') {
     const pv = document.getElementById('proView');
     if (!pv?.classList?.contains('hidden')) railH = Math.max(0, Math.round(rail.getBoundingClientRect().height));
   }
   root.style.setProperty('--topbar-h', `${tbH || 54}px`);
-  root.style.setProperty('--hwbar-h', `${hwH}px`);
+  root.style.setProperty('--hwbar-h', '0px');
   root.style.setProperty('--rail-h', `${railH}px`);
 }
 
@@ -4450,7 +4545,7 @@ function initLayoutStickyObserver() {
   syncLayoutStickyOffsets();
   if (typeof ResizeObserver === 'function' && !_layoutStickyObserver) {
     _layoutStickyObserver = new ResizeObserver(() => syncLayoutStickyOffsets());
-    ['.topbar', '#hwBar', '#proRail'].forEach(sel => {
+    ['.topbar', '#proRail'].forEach(sel => {
       const el = document.querySelector(sel);
       if (el) _layoutStickyObserver.observe(el);
     });
@@ -4458,6 +4553,37 @@ function initLayoutStickyObserver() {
   if (!window._layoutStickyResizeBound) {
     window._layoutStickyResizeBound = true;
     window.addEventListener('resize', syncLayoutStickyOffsets);
+  }
+}
+
+const HW_DOCK_STORAGE_KEY = 'tela.ui.hwDockCollapsed';
+function setHwDockCollapsed(collapsed, persist = false) {
+  const dock = document.getElementById('hwDock');
+  const toggle = document.getElementById('hwDockToggle');
+  const arrow = document.getElementById('hwDockArrow');
+  const c = !!collapsed;
+  if (dock) dock.classList?.toggle('collapsed', c);
+  if (arrow) arrow.textContent = c ? '‹' : '›';
+  if (toggle) {
+    toggle.setAttribute?.('aria-expanded', c ? 'false' : 'true');
+    toggle.title = c ? '展开硬件监控' : '折叠硬件监控';
+  }
+  if (persist) {
+    try { localStorage.setItem(HW_DOCK_STORAGE_KEY, c ? '1' : '0'); } catch {}
+  }
+}
+function toggleHwDock() {
+  const dock = document.getElementById('hwDock');
+  setHwDockCollapsed(!(dock && dock.classList?.contains('collapsed')), true);
+}
+function initHwDock() {
+  let saved = null;
+  try { saved = localStorage.getItem(HW_DOCK_STORAGE_KEY); } catch {}
+  if (saved === '1' || saved === '0') {
+    setHwDockCollapsed(saved === '1', false);
+  } else {
+    const narrow = typeof window !== 'undefined' && Number(window.innerWidth || 0) > 0 && window.innerWidth < 1200;
+    setHwDockCollapsed(narrow, false);
   }
 }
 
@@ -4473,6 +4599,18 @@ async function refreshHw() {
     const cpuEl = document.getElementById('hwCpu');
     const ramEl = document.getElementById('hwRam');
     const runEl = document.getElementById('hwRun');
+    const miniEl = document.getElementById('hwDockMini');
+    const dotEl = document.getElementById('hwDockDot');
+    const setBar = (barId, val) => {
+      const pct = Math.max(0, Math.min(100, Number.isFinite(Number(val)) ? Number(val) : 0));
+      const bar = document.getElementById(barId);
+      if (bar) {
+        if (bar.style) bar.style.width = `${pct.toFixed(1)}%`;
+        if (bar.dataset) bar.dataset.lvl = pct >= 90 ? 'hot' : (pct >= 75 ? 'warn' : 'ok');
+      }
+      return pct;
+    };
+    const gpuPct = setBar('hwGpuBar', g.ok ? Number(g.util || 0) : 0);
     if (gpuEl) {
       if (g.ok) {
         const parts = [`${Math.round(Number(g.util || 0))}%`];
@@ -4484,17 +4622,31 @@ async function refreshHw() {
         gpuEl.textContent = 'N/A';
       }
     }
+    if (miniEl) miniEl.textContent = g.ok ? `${Math.round(gpuPct)}%` : '--';
+    const vramPctRaw = (g.ok && Number(g.mem_total_gb || 0) > 0)
+      ? (Number(g.mem_used_gb || 0) * 100 / Number(g.mem_total_gb))
+      : 0;
+    const vramPct = setBar('hwVramBar', vramPctRaw);
     if (vramEl) {
       vramEl.textContent = g.ok && g.mem_total_gb
         ? `${Number(g.mem_used_gb || 0).toFixed(1)}/${Number(g.mem_total_gb).toFixed(1)}G`
         : '--';
     }
+    const cpuVal = (d.cpu && d.cpu.pct != null) ? Number(d.cpu.pct) : 0;
+    setBar('hwCpuBar', cpuVal);
     if (cpuEl) {
-      cpuEl.textContent = (d.cpu && d.cpu.pct != null) ? `${Math.round(Number(d.cpu.pct))}%` : '--';
+      cpuEl.textContent = (d.cpu && d.cpu.pct != null) ? `${Math.round(cpuVal)}%` : '--';
     }
+    const r = d.ram || {};
+    const ramVal = (r.pct != null)
+      ? Number(r.pct)
+      : (Number(r.total_gb || 0) > 0 ? Number(r.used_gb || 0) * 100 / Number(r.total_gb) : 0);
+    setBar('hwRamBar', ramVal);
     if (ramEl) {
-      const r = d.ram || {};
       ramEl.textContent = r.total_gb ? `${Number(r.used_gb || 0).toFixed(1)}/${Number(r.total_gb).toFixed(1)}G` : '--';
+    }
+    if (dotEl) {
+      dotEl.classList?.toggle('warn', vramPct >= 85 || gpuPct >= 90);
     }
     if (runEl) {
       const rInfo = d.run || {};
@@ -5224,7 +5376,7 @@ function renderProRail() {
     ]
   }[task] || [];
   document.getElementById('proRail').innerHTML = `<div class="rail-cap">管线执行顺序</div>` + rails.map(r => `
-    <button type="button" class="rail-btn" data-step="${r[3]}" onclick="expandStep('${r[3]}')">
+    <button type="button" class="rail-btn" data-step="${r[3]}" title="${esc(r[1] + ' · ' + r[2])}" onclick="expandStep('${r[3]}')">
       <span class="rail-num mono">${r[0]}</span>
       <div><div class="rail-t">${r[1]}</div><div class="rail-s">${r[2]}</div></div>
     </button>`).join('');
@@ -12228,6 +12380,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
   } catch {}
   await I18n.ready;
+  initHwDock();
   initLayoutStickyObserver();
   bindTermScrollListener();
   syncVidField('aspect', '16:9');

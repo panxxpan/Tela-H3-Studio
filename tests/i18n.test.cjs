@@ -769,12 +769,23 @@ test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-d
   const i18nCss=read('studio/static/i18n.css');
   const html=read('studio/static/index.html');
 
-  // CSS & HTML structure contracts (Plan 1A, A1, A2, B1, B2)
-  assert.match(i18nCss,/@media \(max-width: 1200px\) \{\s*html\[lang="en"\] \.topbar/);
-  assert.doesNotMatch(i18nCss,/html\[lang="en"\] \.topbar\s*\{[^}]*min-height:\s*var\(--topbar-h/);
-  for(const tok of ['--topbar-h: 54px','--hwbar-h: 28px','--rail-h: 0px','#begStageHost, #proStageHost { align-self: stretch; min-width: 0; }','flex-wrap: nowrap;','top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px));','max-height: max(400px, calc(100vh - 300px))','class="hwbar" id="hwBar"','class="mask" id="promptGuideModal"','id="bImgColorMatch"','id="piColorMatch"']){
+  // CSS & HTML structure contracts (Plan 1A, A1, A2, B1, B2 + Right-Docked HW Monitor, Centered Tabs, Scroll-Free Rail, Active Header)
+  assert.doesNotMatch(i18nCss,/@media \(max-width: 1200px\)\s*\{\s*html\[lang="en"\] \.topbar/);
+  assert.doesNotMatch(i18nCss,/html\[lang="en"\] \.topbar\s*\{[^}]*height:\s*auto/);
+  for(const tok of [
+    '--topbar-h: 54px','--hwbar-h: 0px','--rail-h: 0px',
+    'grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);',
+    '#begStageHost, #proStageHost { align-self: stretch; min-width: 0; }',
+    '#proView .card:not(.collapsed) > .pipe-hd {',
+    'html[data-theme="dark"] #proView .card:not(.collapsed) > .pipe-hd {',
+    'overflow: hidden;','max-height: max(400px, calc(100vh - 300px))',
+    'class="hw-dock" id="hwDock"','id="hwGpuBar"','id="hwVramBar"','id="hwCpuBar"','id="hwRamBar"',
+    'id="btnPromptGuideTop"','class="mask" id="promptGuideModal"',
+    'id="bImgColorMatch"','id="piColorMatch"'
+  ]){
     assert.ok(html.includes(tok),`missing HTML/CSS contract: ${tok}`);
   }
+  assert.ok(!html.includes('overflow-x: auto') || !html.slice(html.indexOf('.p-rail {'),html.indexOf('.rail-cap')).includes('overflow-x: auto'),'.p-rail must not show a horizontal scrollbar');
   // B1 must NOT have preset-fill buttons inside promptGuideModal
   const guideSlice=html.slice(html.indexOf('id="promptGuideModal"'),html.indexOf('<!-- Fullscreen Restart Overlay -->'));
   assert.ok(!guideSlice.includes('fillPrompt')&&!guideSlice.includes('saveCurrentPrompt'),'promptGuideModal must remain reference-only without preset injection');
@@ -784,13 +795,11 @@ test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-d
   const forms=new Map(); const fetches=[]; let pollTick=null;
   const cssVars=new Map();
   const pgFolds=[{open:true},{open:false},{open:false}];
-  let hwPos='sticky';
   const makeCls=()=>{const set=new Set();return{set,toggle(c,force){const on=force===undefined?!set.has(c):!!force;if(on)set.add(c);else set.delete(c);return on;},add(...cs){cs.forEach(c=>set.add(c));},remove(...cs){cs.forEach(c=>set.delete(c));},contains(c){return set.has(c);}};};
   const makeEl=id=>({id,value:'auto',checked:true,open:false,innerHTML:'',textContent:'',title:'',childNodes:[],children:[],options:[],selectedOptions:[],dataset:{},style:{},classList:makeCls(),
-    querySelector:()=>null,querySelectorAll:()=>[],after(){},appendChild(){},addEventListener(){},pause(){},getAttribute:()=>'',
+    querySelector:()=>null,querySelectorAll:()=>[],after(){},appendChild(){},addEventListener(){},pause(){},setAttribute(){},getAttribute:()=>'',
     getBoundingClientRect(){
       if(id==='.topbar') return {height:52};
-      if(id==='hwBar') return {height:28};
       if(id==='proRail') return {height:40};
       return {left:0,width:100,height:40,bottom:200};
     }});
@@ -799,7 +808,7 @@ test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-d
   f.context.document.getElementById=getEl;
   f.context.document.querySelector=sel=>(sel==='.topbar'?getEl('.topbar'):{after(){}});
   f.context.document.querySelectorAll=sel=>(sel==='#promptGuideBody details.pg-fold'?pgFolds:[]);
-  f.context.getComputedStyle=el=>(el?.id==='hwBar'?{position:hwPos}:{position:'sticky'});
+  f.context.getComputedStyle=()=>({position:'sticky'});
   f.context.window.addEventListener=()=>{};
   f.context.setTimeout=()=>{}; f.context.clearTimeout=()=>{};
   f.context.setInterval=(fn)=>{pollTick=fn;return 99;};
@@ -817,23 +826,31 @@ test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-d
   f.context.I18n=f.i18n;
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],f.context);
 
-  // Plan 1A: syncLayoutStickyOffsets reads measured bar heights and zeroes hwbar-h when static
+  // Plan 1A: syncLayoutStickyOffsets reads topbar & proRail heights with hwbar-h fixed 0px
   vm.runInContext("mode='pro';syncLayoutStickyOffsets();",f.context);
   assert.equal(cssVars.get('--topbar-h'),'52px');
-  assert.equal(cssVars.get('--hwbar-h'),'28px');
-  assert.equal(cssVars.get('--rail-h'),'40px');
-  hwPos='static';
-  vm.runInContext("syncLayoutStickyOffsets();",f.context);
   assert.equal(cssVars.get('--hwbar-h'),'0px');
-  hwPos='sticky';
+  assert.equal(cssVars.get('--rail-h'),'40px');
 
-  // A1: refreshHw updates hardware strip
+  // A1: refreshHw updates text, 100% color bars, load level thresholds, and dock collapse toggle
   await vm.runInContext("refreshHw()",f.context);
   assert.ok(getEl('hwGpu').textContent.includes('64%'));
   assert.equal(getEl('hwVram').textContent,'11.2/24.0G');
   assert.equal(getEl('hwCpu').textContent,'19%');
   assert.equal(getEl('hwRam').textContent,'18.5/64.0G');
   assert.ok(getEl('hwRun').textContent.includes('1280x736'));
+  assert.equal(getEl('hwGpuBar').style.width,'64.0%');
+  assert.equal(getEl('hwGpuBar').dataset.lvl,'ok');
+  assert.equal(getEl('hwVramBar').style.width,'46.7%');
+  assert.equal(getEl('hwCpuBar').style.width,'19.0%');
+  assert.equal(getEl('hwRamBar').style.width,'28.9%');
+  assert.equal(getEl('hwDockMini').textContent,'64%');
+  vm.runInContext("setHwDockCollapsed(false,false);toggleHwDock();",f.context);
+  assert.ok(getEl('hwDock').classList.contains('collapsed'));
+  assert.equal(getEl('hwDockArrow').textContent,'‹');
+  vm.runInContext("toggleHwDock();",f.context);
+  assert.ok(!getEl('hwDock').classList.contains('collapsed'));
+  assert.equal(getEl('hwDockArrow').textContent,'›');
 
   // A2: logPanel auto-collapses on non-error completion
   getEl('logPanel').classList.remove('hidden');
