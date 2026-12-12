@@ -574,6 +574,11 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "description": "差分重绘强度引导：auto / on / off。",
                 },
                 "facefix": {"type": "boolean", "description": "是否裁切遮罩边界高清重绘后贴回底图。"},
+                "color_match": {
+                    "type": "string",
+                    "enum": ["off", "reinhard"],
+                    "description": "图生图/重绘色彩还原：off（关闭）或 reinhard（按参考图/底图匹配色温与亮度分布）。",
+                },
                 "refmods": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -1025,10 +1030,12 @@ def _handle_submit_image(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     v_submode = _optional_enum(args, "submode", _IMAGE_SUBMODES)
     if v_submode is not None:
         payload["submode"] = v_submode
-    for str_key in ("aspect", "megapixels", "size"):
+    for str_key in ("aspect", "megapixels", "size", "color_match"):
         v = _optional_str(args, str_key, max_len=64)
         if v is not None:
-            payload[str_key] = v
+            if str_key == "color_match" and v.lower() not in ("off", "reinhard"):
+                raise ValueError("参数 color_match 须为 off 或 reinhard")
+            payload[str_key] = v.lower() if str_key == "color_match" else v
     for model_key in ("checkpoint", "lora"):
         v = _optional_str(args, model_key, max_len=256)
         if v is not None:
@@ -1098,10 +1105,12 @@ def _handle_submit_video(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     v_submode = _optional_enum(args, "submode", _VIDEO_SUBMODES)
     if v_submode is not None:
         payload["submode"] = v_submode
-    for str_key in ("aspect", "megapixels", "size"):
+    for str_key in ("aspect", "megapixels", "size", "color_match"):
         v = _optional_str(args, str_key, max_len=64)
         if v is not None:
-            payload[str_key] = v
+            if str_key == "color_match" and v.lower() not in ("off", "reinhard"):
+                raise ValueError("参数 color_match 须为 off 或 reinhard")
+            payload[str_key] = v.lower() if str_key == "color_match" else v
     for model_key in ("checkpoint", "lora"):
         v = _optional_str(args, model_key, max_len=256)
         if v is not None:

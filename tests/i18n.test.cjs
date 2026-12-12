@@ -764,3 +764,122 @@ test('PR #31-#33 audit, extra model dirs, storage dedup, and custom resolution U
   const sCustomPay=JSON.parse(vm.runInContext("JSON.stringify(buildTaskPayload(true))",f.context));
   assert.equal(sCustomPay.size,'1024x576');
 });
+
+test('Phase 2 UI layout framework, hwbar, log auto-collapse, watch-prompt, cut-detect, prompt guide modal, and color match',async()=>{
+  const i18nCss=read('studio/static/i18n.css');
+  const html=read('studio/static/index.html');
+
+  // CSS & HTML structure contracts (Plan 1A, A1, A2, B1, B2)
+  assert.match(i18nCss,/@media \(max-width: 1200px\) \{\s*html\[lang="en"\] \.topbar/);
+  assert.doesNotMatch(i18nCss,/html\[lang="en"\] \.topbar\s*\{[^}]*min-height:\s*var\(--topbar-h/);
+  for(const tok of ['--topbar-h: 54px','--hwbar-h: 28px','--rail-h: 0px','#begStageHost, #proStageHost { align-self: stretch; min-width: 0; }','flex-wrap: nowrap;','top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px));','max-height: max(400px, calc(100vh - 300px))','class="hwbar" id="hwBar"','class="mask" id="promptGuideModal"','id="bImgColorMatch"','id="piColorMatch"']){
+    assert.ok(html.includes(tok),`missing HTML/CSS contract: ${tok}`);
+  }
+  // B1 must NOT have preset-fill buttons inside promptGuideModal
+  const guideSlice=html.slice(html.indexOf('id="promptGuideModal"'),html.indexOf('<!-- Fullscreen Restart Overlay -->'));
+  assert.ok(!guideSlice.includes('fillPrompt')&&!guideSlice.includes('saveCurrentPrompt'),'promptGuideModal must remain reference-only without preset injection');
+
+  const vm=require('vm');
+  const f=await fixture();
+  const forms=new Map(); const fetches=[]; let pollTick=null;
+  const cssVars=new Map();
+  const pgFolds=[{open:true},{open:false},{open:false}];
+  let hwPos='sticky';
+  const makeCls=()=>{const set=new Set();return{set,toggle(c,force){const on=force===undefined?!set.has(c):!!force;if(on)set.add(c);else set.delete(c);return on;},add(...cs){cs.forEach(c=>set.add(c));},remove(...cs){cs.forEach(c=>set.delete(c));},contains(c){return set.has(c);}};};
+  const makeEl=id=>({id,value:'auto',checked:true,open:false,innerHTML:'',textContent:'',title:'',childNodes:[],children:[],options:[],selectedOptions:[],dataset:{},style:{},classList:makeCls(),
+    querySelector:()=>null,querySelectorAll:()=>[],after(){},appendChild(){},addEventListener(){},pause(){},getAttribute:()=>'',
+    getBoundingClientRect(){
+      if(id==='.topbar') return {height:52};
+      if(id==='hwBar') return {height:28};
+      if(id==='proRail') return {height:40};
+      return {left:0,width:100,height:40,bottom:200};
+    }});
+  const getEl=id=>{if(!forms.has(id)) forms.set(id,makeEl(id)); return forms.get(id);};
+  f.context.document.documentElement={style:{setProperty:(k,v)=>cssVars.set(k,v)}};
+  f.context.document.getElementById=getEl;
+  f.context.document.querySelector=sel=>(sel==='.topbar'?getEl('.topbar'):{after(){}});
+  f.context.document.querySelectorAll=sel=>(sel==='#promptGuideBody details.pg-fold'?pgFolds:[]);
+  f.context.getComputedStyle=el=>(el?.id==='hwBar'?{position:hwPos}:{position:'sticky'});
+  f.context.window.addEventListener=()=>{};
+  f.context.setTimeout=()=>{}; f.context.clearTimeout=()=>{};
+  f.context.setInterval=(fn)=>{pollTick=fn;return 99;};
+  f.context.clearInterval=()=>{};
+  f.context.FormData=class{};
+  f.context.EventSource=class{close(){}};
+  f.context.fetch=async(url,opts)=>{
+    fetches.push({url,method:opts?.method||'GET',body:opts?.body?JSON.parse(opts.body):null});
+    if(url==='/api/hw') return{ok:true,json:async()=>({ok:true,gpu:{ok:true,device:'RTX 4090',util:64,mem_used_gb:11.2,mem_total_gb:24.0,temp:58,power:210},cpu:{pct:19},ram:{used_gb:18.5,total_gb:64.0,pct:28.9},run:{text:'tela 0.4.12 · 1280x736 · 124帧',detail:'ckpt'},task:{running:false}})};
+    if(url==='/api/swap/watch-prompt') return{ok:true,json:async()=>({ok:true,prompt:'subject_definitions:\n<Subject 1>\n\nsummary:\n...\n\nretention_analysis:\n...\n\ndetailed_description:\n[Shot 1]...\n\noverall_soundscape:\n...\n\nnon_diegetic_music:\nN/A',meta:{char_type:'anime',is_turnaround:true,target_desc:'left actor'},lint_warnings:['warn1']})};
+    if(url==='/api/video/detect-cuts') return{ok:true,json:async()=>({ok:true,duration:10.0,fps:24.0,cuts:[4.2],segments:[{index:1,start_sec:0,end_sec:4.2,duration:4.2,target_frames:107,avail_frames:101},{index:2,start_sec:4.2,end_sec:10.0,duration:5.8,target_frames:141,avail_frames:139}]})};
+    if(url==='/api/task') return{ok:true,json:async()=>({running:false,title:'Gen Video',progress_text:'',elapsed_text:'12s',last_error:'',last_result:null,queue:{completion_seq:0}})};
+    return{ok:true,json:async()=>({ok:true})};
+  };
+  f.context.I18n=f.i18n;
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],f.context);
+
+  // Plan 1A: syncLayoutStickyOffsets reads measured bar heights and zeroes hwbar-h when static
+  vm.runInContext("mode='pro';syncLayoutStickyOffsets();",f.context);
+  assert.equal(cssVars.get('--topbar-h'),'52px');
+  assert.equal(cssVars.get('--hwbar-h'),'28px');
+  assert.equal(cssVars.get('--rail-h'),'40px');
+  hwPos='static';
+  vm.runInContext("syncLayoutStickyOffsets();",f.context);
+  assert.equal(cssVars.get('--hwbar-h'),'0px');
+  hwPos='sticky';
+
+  // A1: refreshHw updates hardware strip
+  await vm.runInContext("refreshHw()",f.context);
+  assert.ok(getEl('hwGpu').textContent.includes('64%'));
+  assert.equal(getEl('hwVram').textContent,'11.2/24.0G');
+  assert.equal(getEl('hwCpu').textContent,'19%');
+  assert.equal(getEl('hwRam').textContent,'18.5/64.0G');
+  assert.ok(getEl('hwRun').textContent.includes('1280x736'));
+
+  // A2: logPanel auto-collapses on non-error completion
+  getEl('logPanel').classList.remove('hidden');
+  vm.runInContext("startTaskWatch(false);",f.context);
+  assert.equal(typeof pollTick,'function');
+  await pollTick();
+  assert.ok(getEl('logPanel').classList.contains('hidden'));
+  assert.equal(vm.runInContext("userCollapsedLog",f.context),true);
+
+  // A3: setSwapEngine hides watch/cut buttons in viggle_edit and aiWatchSwapPrompt switches beginner->pro
+  vm.runInContext("setSwapEngine('viggle_edit');",f.context);
+  assert.ok(getEl('bSwapWatchPromptBtn').classList.contains('hidden'));
+  assert.ok(getEl('psWatchPromptBtn').classList.contains('hidden'));
+  assert.ok(getEl('bSwapDetectCutsBtn').classList.contains('hidden'));
+  assert.ok(getEl('pSwapDetectCutsBtn').classList.contains('hidden'));
+  vm.runInContext("setSwapEngine('ref2va');",f.context);
+  assert.ok(!getEl('bSwapWatchPromptBtn').classList.contains('hidden'));
+  assert.ok(!getEl('psWatchPromptBtn').classList.contains('hidden'));
+  vm.runInContext("mode='beginner';state.swap.rolePath='/r.png';state.swap.vidPath='/v.mp4';",f.context);
+  await vm.runInContext("aiWatchSwapPrompt()",f.context);
+  assert.equal(vm.runInContext("mode",f.context),'pro');
+  assert.equal(vm.runInContext("state.swap.charType",f.context),'anime');
+  assert.equal(vm.runInContext("state.swap.isTurnaround",f.context),true);
+  assert.ok(vm.runInContext("state.swap.customPrompt",f.context).includes('subject_definitions:'));
+
+  // A5: cut detection populates storyboard shots with target frames & updates swap shot note
+  await vm.runInContext("applyDetectedCutsFromVideo('/cut_src.mp4')",f.context);
+  assert.equal(vm.runInContext("state.video.submode",f.context),'shots');
+  assert.equal(vm.runInContext("state.video.shots.length",f.context),2);
+  assert.equal(vm.runInContext("state.video.shots[0].frames",f.context),107);
+  await vm.runInContext("detectSwapGuideCuts()",f.context);
+  assert.ok(getEl('bSwapShotNote').textContent.includes('4.2s'));
+  assert.ok(getEl('pSwapShotNote').textContent.includes('4.2s'));
+
+  // B1: floating modal open & collapse all toggle
+  vm.runInContext("openPromptGuideModal();toggleAllPromptGuideSections(true);",f.context);
+  assert.ok(getEl('promptGuideModal').classList.contains('open'));
+  assert.ok(pgFolds.every(x=>x.open===true));
+  vm.runInContext("toggleAllPromptGuideSections(false);",f.context);
+  assert.ok(pgFolds.every(x=>x.open===false));
+
+  // B2: colorMatch sync, payload, and workspace metadata restore
+  vm.runInContext("task='image';syncImgField('colorMatch','reinhard');",f.context);
+  assert.equal(getEl('bImgColorMatch').value,'reinhard');
+  assert.equal(getEl('piColorMatch').value,'reinhard');
+  assert.equal(vm.runInContext("buildTaskPayload(true).color_match",f.context),'reinhard');
+  vm.runInContext("applyMetaParamsToWorkspace('image',{color_match:'off',prompt:'hi'});",f.context);
+  assert.equal(vm.runInContext("state.image.colorMatch",f.context),'off');
+});

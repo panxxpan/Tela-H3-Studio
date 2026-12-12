@@ -10,7 +10,14 @@ html[lang="en"] .rcard { height: auto; min-height: 54px; }
 html[lang="en"] .rcard-t, html[lang="en"] .rcard-s { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 html[lang="en"] .field-hint, html[lang="en"] .sub { overflow-wrap: anywhere; }
 html[lang="en"] .toast { max-width: calc(100vw - 32px); width: max-content; white-space: normal; border-radius: 12px; }
-@media (max-width: 1200px) { .topbar { height: auto; min-height: 56px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; } .top-r { flex-wrap: wrap; } }
+@media (max-width: 1200px) {
+  html[lang="en"] .topbar { height: auto; min-height: 54px; flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; }
+  html[lang="en"] .top-r { flex-wrap: wrap; }
+}
+@media (max-width: 960px) {
+  .topbar { height: auto; min-height: 54px; flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; }
+  .top-l, .top-r { flex-wrap: wrap; }
+}
 @media (min-width: 1201px) {
   html[lang="en"] .topbar, html[lang="en"] .top-l, html[lang="en"] .top-r { flex-wrap: nowrap; }
   html[lang="en"] .topbar .top-l, html[lang="en"] .topbar .gpu-chip { min-width: 0; }

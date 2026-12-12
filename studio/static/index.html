@@ -39,7 +39,11 @@
     --sh-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
     --sh: 0 4px 20px rgba(16, 24, 40, 0.045);
     --r: 14px;
+    --topbar-h: 54px;
+    --hwbar-h: 28px;
+    --rail-h: 0px;
   }
+  select option { background-color: var(--surface); color: var(--ink); }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -60,10 +64,37 @@
     background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--line);
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    flex-wrap: wrap; row-gap: 6px;
-    position: sticky; top: 0; z-index: 40;
+    flex-wrap: nowrap; row-gap: 6px;
+    position: sticky; top: 0; z-index: 45;
   }
-  .top-l, .top-r { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .top-l, .top-r { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
+  .top-l { flex: 1 1 auto; }
+  .top-r { flex: 0 1 auto; justify-content: flex-end; }
+  .hwbar {
+    position: sticky; top: var(--topbar-h, 54px); z-index: 40;
+    min-height: 28px; padding: 4px 18px;
+    background: rgba(248, 250, 252, 0.95); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums;
+  }
+  .hw-l, .hw-r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .hw-l { flex-wrap: wrap; }
+  .hw-r { flex-shrink: 1; overflow: hidden; }
+  .hw-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .hw-k { color: var(--ink-3); font-weight: 600; font-size: 11px; letter-spacing: 0.02em; }
+  .hw-val { color: var(--ink); font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+  .hw-sep { color: var(--line-hover); user-select: none; }
+  .hw-run {
+    display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 1px 8px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line);
+    color: var(--ink-2); font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .hw-run.empty { display: none; }
+  @media (max-width: 960px) {
+    .hwbar { position: static; top: auto; padding: 4px 12px; flex-wrap: wrap; row-gap: 3px; }
+    .hw-run { max-width: 100%; }
+  }
   .logo {
     width: 30px; height: 30px; border-radius: 9px;
     background: var(--ink); color: #fff;
@@ -128,13 +159,33 @@
     max-width: 280px; overflow: hidden; text-overflow: ellipsis;
   }
   .gpu-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 1380px) {
+  @media (max-width: 1480px) {
     .topbar { padding: 6px 12px; gap: 6px; }
     .top-l, .top-r { gap: 5px; }
     .gpu-chip { max-width: 210px; padding: 4px 8px; font-size: 11.5px; }
-    .task-tab { padding: 5px 10px; font-size: 12.5px; }
-    .mode-btn { padding: 4px 8px; font-size: 12px; }
-    .top-r .btn { padding: 6px 9px; font-size: 12px; }
+    .task-tab { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+    .mode-btn { padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+    .top-r .btn { padding: 6px 9px; font-size: 12px; white-space: nowrap; }
+  }
+  @media (max-width: 1260px) {
+    .topbar { padding: 5px 10px; gap: 5px; }
+    .top-l, .top-r { gap: 4px; }
+    .gpu-chip { max-width: 148px; padding: 3px 7px; font-size: 11px; }
+    .task-tab { padding: 4px 8px; font-size: 12px; }
+    .mode-btn { padding: 3px 7px; font-size: 11.5px; }
+    .top-r .btn { padding: 5px 8px; font-size: 11.5px; }
+  }
+  @media (max-width: 1120px) {
+    .topbar { padding: 5px 8px; gap: 4px; }
+    .top-l, .top-r { gap: 3px; }
+    .gpu-chip { max-width: 108px; padding: 3px 6px; font-size: 10.5px; }
+    .task-tab { padding: 4px 6px; font-size: 11.5px; }
+    .mode-btn { padding: 3px 6px; font-size: 11px; }
+    .top-r .btn { padding: 4px 6px; font-size: 11px; }
+  }
+  @media (max-width: 960px) {
+    .topbar { flex-wrap: wrap; padding: 6px 12px; gap: 6px; }
+    .top-l, .top-r { flex-wrap: wrap; }
   }
   .gpu-chip:hover { border-color: var(--line-hover); color: var(--ink); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
@@ -477,12 +528,20 @@
     max-width: 1620px; margin: 0 auto; padding: 10px 22px 28px;
     display: grid; grid-template-columns: minmax(490px, 600px) minmax(0, 1fr); gap: 18px; align-items: start;
   }
-  @media (max-width: 1180px) { .p-layout { grid-template-columns: minmax(430px, 1fr) minmax(0, 1fr); } }
-  @media (max-width: 960px) { .b-layout, .p-layout { grid-template-columns: 1fr; } }
-  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .b-layout > *, .p-layout > * { min-width: 0; }
+  #begStageHost, #proStageHost { align-self: stretch; min-width: 0; }
+  @media (max-width: 1180px) {
+    .b-layout { grid-template-columns: minmax(380px, 460px) minmax(0, 1fr); gap: 16px; padding: 14px 16px 28px; }
+    .p-layout { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); gap: 14px; padding: 10px 16px 24px; }
+  }
+  @media (max-width: 960px) {
+    .b-layout, .p-layout { grid-template-columns: 1fr; padding: 12px 12px 24px; }
+    #beginnerView .stage-card, #proView .stage-card, .stage-card { position: static; top: auto; }
+  }
+  .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
   #proView .stack { gap: 10px; }
-  #proView .card { padding: 14px 16px; scroll-margin-top: 126px; }
+  #proView .card { padding: 14px 16px; scroll-margin-top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + var(--rail-h, 42px) + 14px); }
   #proView .card > .pipe-hd { cursor: pointer; user-select: none; }
   #proView .card.collapsed > *:not(.pipe-hd) { display: none !important; }
   #proView .card.collapsed > .pipe-hd { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
@@ -500,13 +559,17 @@
   #proView .card.collapsed .pipe-hd > :not(.step-t):not(.step-sum) { display: none !important; }
 
   .p-rail {
-    position: sticky; top: 56px; z-index: 30;
+    position: sticky; top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px)); z-index: 35;
     max-width: 1576px; margin: 10px auto 0; padding: 6px 9px; border-radius: 12px;
-    display: flex; flex-direction: row; align-items: center; gap: 4px; flex-wrap: wrap;
+    display: flex; flex-direction: row; align-items: center; gap: 4px; flex-wrap: nowrap;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
     background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(10px);
     border: 1px solid var(--line); box-shadow: var(--sh-sm);
   }
+  .p-rail > * { flex-shrink: 0; white-space: nowrap; }
   @media (max-width: 1620px) { .p-rail { margin: 10px 22px 0; } }
+  @media (max-width: 1180px) { .p-rail { margin: 10px 16px 0; } }
+  @media (max-width: 960px) { .p-rail { margin: 8px 12px 0; } }
   .rail-cap { font-size: 11.5px; font-weight: 700; color: var(--ink-3); padding: 0 6px 0 3px; white-space: nowrap; flex-shrink: 0; }
   .rail-btn {
     border: 1px solid transparent; background: transparent; padding: 5px 9px; border-radius: 9px;
@@ -629,7 +692,22 @@
     background: #fff; border: 1px solid var(--line); border-radius: var(--r);
     padding: 18px; box-shadow: var(--sh);
     display: flex; flex-direction: column; gap: 14px;
-    position: sticky; top: 76px;
+    position: sticky; top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + 12px);
+  }
+  @media (min-width: 961px) {
+    #beginnerView .stage-card {
+      top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + 12px);
+      max-height: calc(100vh - var(--topbar-h, 54px) - var(--hwbar-h, 28px) - 36px);
+      overflow-y: auto; scrollbar-width: thin;
+    }
+    #proView .stage-card {
+      top: calc(var(--topbar-h, 54px) + var(--hwbar-h, 28px) + var(--rail-h, 42px) + 10px);
+      max-height: calc(100vh - var(--topbar-h, 54px) - var(--hwbar-h, 28px) - var(--rail-h, 42px) - 36px);
+      overflow-y: auto; scrollbar-width: thin;
+    }
+  }
+  @media (max-width: 960px) {
+    #beginnerView .stage-card, #proView .stage-card, .stage-card { position: static; top: auto; max-height: none; overflow-y: visible; }
   }
   .stage-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .empty-stage {
@@ -641,7 +719,28 @@
     width: 100%; border-radius: 12px; overflow: hidden; background: #0F172A;
     display: flex; align-items: center; justify-content: center; position: relative; min-height: 300px;
   }
-  .stage-media-wrap video, .stage-media-wrap img { max-width: 100%; max-height: 540px; display: block; object-fit: contain; }
+  .stage-media-wrap video, .stage-media-wrap img { max-width: 100%; max-height: max(400px, calc(100vh - 300px)); display: block; object-fit: contain; }
+  .pg-fold {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--soft); margin-bottom: 10px; overflow: hidden;
+  }
+  .pg-fold > summary {
+    cursor: pointer; list-style: none; padding: 10px 13px; font-weight: 600; font-size: 13px; color: var(--ink);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; user-select: none;
+  }
+  .pg-fold > summary::-webkit-details-marker { display: none; }
+  .pg-fold > summary::after { content: "+"; font-weight: 700; color: var(--ink-3); font-size: 15px; }
+  .pg-fold[open] > summary::after { content: "-"; color: var(--blue); }
+  .pg-fold-body { padding: 0 13px 12px; font-size: 12.5px; line-height: 1.65; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 10px; }
+  .pg-fold-body p { margin: 4px 0 8px; }
+  .pg-fold-body ul { margin: 4px 0 8px 18px; padding: 0; }
+  .pg-fold-body li { margin: 3px 0; }
+  .pg-table { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: 12px; }
+  .pg-table th, .pg-table td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .pg-table th { background: var(--surface); color: var(--ink); font-weight: 600; white-space: nowrap; }
+  .pg-tag {
+    display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: var(--blue-s); color: var(--blue); margin-right: 4px;
+  }
   .compare-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .compare-pane {
     border-radius: 10px; overflow: hidden; position: relative; background: #0F172A; min-height: 260px;
@@ -966,6 +1065,13 @@
     background: #0F1623; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(59,130,246,0.18);
   }
   html[data-theme="dark"] select option { background: #131A26; color: #F1F5F9; }
+  html[data-theme="dark"] .hwbar { background: rgba(17, 24, 38, 0.94); border-bottom-color: var(--line); color: var(--ink-2); }
+  html[data-theme="dark"] .hw-run { background: #0E1522; border-color: #2B3B54; color: #CBD5E1; }
+  html[data-theme="dark"] .pg-fold { background: #121A28; border-color: #26344B; }
+  html[data-theme="dark"] .pg-fold-body { border-top-color: #26344B; color: #CBD5E1; }
+  html[data-theme="dark"] .pg-table th { background: #182336; color: #F1F5F9; border-color: #26344B; }
+  html[data-theme="dark"] .pg-table td { border-color: #26344B; }
+  html[data-theme="dark"] .pg-tag { background: rgba(59, 130, 246, 0.22); color: #93C5FD; }
   html[data-theme="dark"] .recipe-strip {
     background: linear-gradient(135deg, rgba(37, 99, 235, 0.14) 0%, rgba(124, 58, 237, 0.11) 100%);
     border-color: rgba(96, 165, 250, 0.35);
@@ -1069,6 +1175,20 @@
     </button>
   </div>
 </header>
+<div class="hwbar" id="hwBar">
+  <div class="hw-l">
+    <span class="hw-item"><span class="hw-k">GPU</span> <span class="hw-val" id="hwGpu">--</span></span>
+    <span class="hw-sep">·</span>
+    <span class="hw-item"><span class="hw-k">VRAM</span> <span class="hw-val" id="hwVram">--</span></span>
+    <span class="hw-sep">·</span>
+    <span class="hw-item"><span class="hw-k">CPU</span> <span class="hw-val" id="hwCpu">--</span></span>
+    <span class="hw-sep">·</span>
+    <span class="hw-item"><span class="hw-k">RAM</span> <span class="hw-val" id="hwRam">--</span></span>
+  </div>
+  <div class="hw-r">
+    <span class="hw-run empty" id="hwRun" title=""></span>
+  </div>
+</div>
 
 <!-- ================= LIVE TASK PROGRESS & TERMINAL BANNER ================= -->
 <div class="task-banner hidden" id="taskBanner">
@@ -1146,12 +1266,19 @@
       </div>
 
       <div class="card stack" style="gap:10px;">
-        <div class="step-hd" style="margin-bottom:0;"><div class="step-t"><span class="step-n">2</span><span id="bSwapStep2Title">告诉 AI 怎么换</span></div></div>
+        <div class="step-hd" style="margin-bottom:0;">
+          <div class="step-t"><span class="step-n">2</span><span id="bSwapStep2Title">告诉 AI 怎么换</span></div>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+            <button type="button" class="btn btn-sm btn-blue" id="bSwapWatchPromptBtn" onclick="aiWatchSwapPrompt(this)">AI 看片写词</button>
+          </div>
+        </div>
         <div id="bSwapRef2vaFields" class="stack" style="gap:10px;">
           <div>
             <div class="lbl">原视频里要换掉谁 <span class="sub">单人可留空</span></div>
             <div style="display:flex;gap:6px;">
               <input type="text" id="bSwapTarget" placeholder="如：中间穿白衬衫的男生（单人镜头留空）" oninput="syncSwapField('target', this.value)" />
+              <button type="button" class="btn btn-sm" id="bSwapDetectCutsBtn" onclick="detectSwapGuideCuts()">检测切镜</button>
               <button class="btn btn-sm btn-blue" onclick="aiAnalyzeSwap('video', this)">AI 识别</button>
             </div>
             <div class="sub" id="bSwapShotNote" style="margin-top:4px;"></div>
@@ -1339,6 +1466,7 @@
           </label>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-blue" onclick="addShotCard()">+ 添加一镜</button>
+            <button type="button" class="btn btn-sm" onclick="triggerStoryboardDetectCuts()">识别视频切镜</button>
             <button type="button" class="btn btn-sm" onclick="importShotsJsonDialog()">导入 JSON</button>
             <button type="button" class="btn btn-sm btn-blue hidden" id="bBtnConcatShots" onclick="concatRenderedShots()">拼接已出分镜</button>
           </div>
@@ -1359,6 +1487,7 @@
         <div class="step-hd">
           <div class="step-t"><span class="step-n">2</span>描述画面与声音</div>
           <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
             <button class="btn btn-sm" onclick="insertCutSymbol()" title="插入 || 分窗符：仅在需要分段接力生成时使用；不加 || 默认整段一次直出">+ ||</button>
             <button class="btn btn-sm btn-blue" onclick="aiVideoPrompt(this)">AI 帮我写</button>
           </div>
@@ -1479,6 +1608,7 @@
         <div class="step-hd">
           <div class="step-t"><span class="step-n">1</span>描述想画的内容</div>
           <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
             <button class="btn btn-sm" onclick="fillImgTemplate()">摄影模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiImagePrompt(this)">AI 帮我写</button>
           </div>
@@ -1577,6 +1707,13 @@
             <select id="bImgLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
             <input type="number" id="bImgLoraStr" class="mono" value="0.8" step="0.1" min="0" max="2.0" style="width:66px;" title="LoRA 强度" oninput="syncImgField('loraStr', this.value)" />
           </div>
+        </div>
+        <div>
+          <div class="lbl">参考图色彩匹配 (<code class="mono">--color-match</code>)</div>
+          <select id="bImgColorMatch" onchange="syncImgField('colorMatch', this.value)">
+            <option value="off">关闭（默认原生色彩）</option>
+            <option value="reinhard">Reinhard 色彩迁移（对齐首张参考图色调）</option>
+          </select>
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">
@@ -1830,6 +1967,7 @@
         <div class="pipe-hd">
           <div class="step-t"><span class="pipe-tag mono">02</span>素材、剧本与音轨</div>
           <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
             <button class="btn btn-sm" onclick="insertCutSymbol()" title="插入 || 分窗符：仅在需要分段接力生成时使用；不加 || 默认整段一次直出">+ ||</button>
             <button class="btn btn-sm" onclick="fillVidTemplate()">官方模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiVideoPrompt(this)">AI 写词 / 扩写</button>
@@ -1894,6 +2032,7 @@
             </label>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn btn-sm btn-blue" onclick="addShotCard()">+ 添加一镜</button>
+              <button type="button" class="btn btn-sm" onclick="triggerStoryboardDetectCuts()">识别视频切镜</button>
               <button type="button" class="btn btn-sm" onclick="importShotsJsonDialog()">导入 JSON</button>
               <button type="button" class="btn btn-sm btn-blue hidden" id="pBtnConcatShots" onclick="concatRenderedShots()">拼接已出分镜</button>
             </div>
@@ -2381,8 +2520,9 @@
           <div id="psRef2vaDescWrap" class="stack" style="gap:10px;">
             <div class="g2">
               <div>
-                <div class="lbl">原视频要换谁 <button class="btn btn-sm btn-blue" style="padding:1px 7px;" onclick="aiAnalyzeSwap('video', this)">AI 识别</button></div>
+                <div class="lbl">原视频要换谁 <span style="display:inline-flex;gap:4px;"><button type="button" class="btn btn-sm" id="pSwapDetectCutsBtn" style="padding:1px 7px;" onclick="detectSwapGuideCuts()">检测切镜</button><button class="btn btn-sm btn-blue" style="padding:1px 7px;" onclick="aiAnalyzeSwap('video', this)">AI 识别</button></span></div>
                 <input type="text" id="pSwapTarget" placeholder="单人镜头可留空" oninput="syncSwapField('target', this.value)" />
+                <div class="sub" id="pSwapShotNote" style="margin-top:4px;"></div>
               </div>
               <div>
                 <div class="lbl">新角色特征 <button class="btn btn-sm btn-blue" style="padding:1px 7px;" onclick="aiAnalyzeSwap('role', this)">AI 识别</button></div>
@@ -2410,7 +2550,9 @@
           <div>
             <div class="lbl">
               <span id="psPromptLabel">最终换人提示词（可自定义微调）</span>
-              <div style="display:flex;gap:5px;align-items:center;">
+              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
+                <button type="button" class="btn btn-sm btn-blue" id="psWatchPromptBtn" onclick="aiWatchSwapPrompt(this)">AI 看片写词</button>
                 <button type="button" class="btn btn-sm btn-blue" id="psPolishBtn" onclick="aiPolishSwap(this)">AI 写词 / 扩写</button>
                 <button type="button" class="btn btn-sm" id="psResetPromptBtn" onclick="resetSwapCustomPrompt()">重置为自动拼接</button>
               </div>
@@ -2706,6 +2848,7 @@
         <div class="pipe-hd">
           <div class="step-t"><span class="pipe-tag mono">02</span>模式、画面与参考 (1–9张)</div>
           <div style="display:flex;gap:5px;">
+            <button type="button" class="btn btn-sm" onclick="openPromptGuideModal()">提示词参考</button>
             <button class="btn btn-sm" onclick="fillImgTemplate()">摄影模板</button>
             <button class="btn btn-sm btn-blue" onclick="aiImagePrompt(this)">AI 写词 / 扩写</button>
           </div>
@@ -2806,6 +2949,13 @@
             <div><div class="lbl">CFG (1.0=关)</div><input type="number" class="mono" id="piCfg" value="1.0" step="0.5" min="1.0" max="7.0" oninput="updateCli()" /></div>
             <div><div class="lbl">随机种子 (-1随机)</div><input type="number" class="mono" id="piSeed" value="-1" oninput="updateCli()" /></div>
             <div><div class="lbl">附加 CLI 参数</div><input type="text" class="mono" id="piExtra" placeholder="可选" oninput="updateCli()" /></div>
+          </div>
+          <div>
+            <div class="lbl">参考图色彩匹配 (<code class="mono">--color-match</code>)</div>
+            <select id="piColorMatch" onchange="syncImgField('colorMatch', this.value)">
+              <option value="off">关闭（默认原生色彩）</option>
+              <option value="reinhard">Reinhard 色彩迁移（对齐首张参考图色调）</option>
+            </select>
           </div>
         </div>
       </section>
@@ -3796,6 +3946,118 @@
   </div>
 </div>
 
+<!-- Prompt Reference Guide Modal (Pure text reference, no preset injection) -->
+<div class="mask" id="promptGuideModal" onclick="if(event.target===this)closeModal('promptGuideModal')">
+  <div class="modal" style="width:min(860px,95vw);max-height:88vh;">
+    <div class="modal-h">
+      <div>
+        <strong style="font-size:15.5px;">MiniMax H3 提示词编写参考手册</strong>
+        <div class="sub">仅作撰写思路与结构规范参考（按模块折叠，无预设词自动填充）</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="btn btn-sm" onclick="toggleAllPromptGuideSections(true)">全部展开</button>
+        <button type="button" class="btn btn-sm" onclick="toggleAllPromptGuideSections(false)">全部折叠</button>
+        <button type="button" class="btn btn-sm" onclick="closeModal('promptGuideModal')" data-i18n-key="action.close">关闭</button>
+      </div>
+    </div>
+    <div class="modal-b" id="promptGuideBody" style="max-height:70vh;overflow-y:auto;">
+      <details class="pg-fold" open>
+        <summary><span><span class="pg-tag">核心铁律</span>一、语义槽位唯一与 CFG=1.0 正向锁定法则</span></summary>
+        <div class="pg-fold-body">
+          <ul>
+            <li><b>外观槽位唯一</b>：角色脸部、发型、肤色、体型与完整服装配件只在 <code class="mono">subject_definitions</code>（或首段声明）集中写一次；后续 <code class="mono">[Shot n]</code> 只写构图、运镜、动作与声响，不重复描写穿什么衣服，避免后半段服装细节被稀释。</li>
+            <li><b>CFG = 1.0 时严禁否定词</b>：CFG 关闭时不走负向分支，写 <code class="mono">no / never / without / don't</code> 反而会被模型当成正向激活词汇。请改用正向限定，例如 <code class="mono">only the garments in &lt;Picture 1&gt;</code>、<code class="mono">wearing exactly as in &lt;Picture 1&gt;</code>、<code class="mono">empty quiet background</code>。</li>
+            <li><b>语言与引标规则</b>：提示词正文用清晰英文撰写，片内对白、歌词及可见字牌保留原语种原文；多参合拍与换人严格使用 <code class="mono">&lt;Picture 1..N&gt;</code> / <code class="mono">&lt;Video 1&gt;</code> / <code class="mono">&lt;Audio 1&gt;</code>，不要凭空编造未上传的参考序号。</li>
+            <li><b>多图与三视图锁定</b>：参考图为角色三视图或多角度设定表时，明确写清参考整套三视图布局，要求从该角色的正面、侧面、背面一致性还原，禁止模型把四宫格当成画面背景。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="pg-fold">
+        <summary><span><span class="pg-tag">官方结构</span>二、视频生片三段式 vs 多参 / 换人六段式字段表</span></summary>
+        <div class="pg-fold-body">
+          <p>H3 视频官方推荐使用严格的字段分段名（每个字段名独占一行以冒号结尾），方便模型稳定解析动作与声音通道：</p>
+          <table class="pg-table">
+            <thead>
+              <tr><th>适用模式</th><th>官方字段顺序（严格按此顺序）</th><th>各段职责说明</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>文生 / 图生 / 首尾帧<br>(T2VA / I2VA / FL2VA)</td>
+                <td><code class="mono">integrated_multimodal_description</code><br><code class="mono">overall_soundscape</code><br><code class="mono">non_diegetic_music</code></td>
+                <td>第一段写景别、光影、环境、连贯动作与镜内音效/台词时间点；第二段概括全片环境声底；第三段写配乐风格与情绪走向（无配乐填 <code class="mono">N/A</code>）。</td>
+              </tr>
+              <tr>
+                <td>多参合拍 / 视频换人<br>(Ref2VA / Swap)</td>
+                <td><code class="mono">subject_definitions</code><br><code class="mono">summary</code><br><code class="mono">retention_analysis</code><br><code class="mono">detailed_description</code><br><code class="mono">overall_soundscape</code><br><code class="mono">non_diegetic_music</code></td>
+                <td>依次声明参考主体 → 一句话核心动作概览 → 明确原片保留项与替换项 → 按切镜 <code class="mono">[Shot 1]</code> / <code class="mono">[00:00–00:04]</code> 写镜内动作（只引编号不重述外貌） → 环境声 → 配乐。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="pg-fold">
+        <summary><span><span class="pg-tag">表演微表情</span>三、情感戏拆解逻辑与七族可读动作链</span></summary>
+        <div class="pg-fold-body">
+          <p>写看得见的生理细节（眼神落点 → 呼吸与肩颈 → 指尖/唇线），避免写“她非常悲伤”“气氛压抑”等模型无法执行的结论词；10 秒内最多安排 2 次情绪转折并留出静止反应时间：</p>
+          <table class="pg-table">
+            <thead>
+              <tr><th>情绪族</th><th>可执行的顺序链（按时间写）</th><th>常见失真写法</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>收着的笑</td><td>嘴角单侧先扬 → 眼尾笑意跟进 → 停顿 0.3–1 秒 → 嘴角放平、笑意留在眼底</td><td>双侧嘴角咧开大笑、笑完不收</td></tr>
+              <tr><td>轻浅礼貌笑</td><td>嘴角微抬 1–2 毫米 → 约 0.3 秒后放平 → 眼周基本不动</td><td>露齿大笑或长久定格</td></tr>
+              <tr><td>强忍眼泪</td><td>眼眶发红微湿 → 视线刻意错开 → 双唇抿紧、下颌微绷 → 减少眨眼</td><td>瞬间大哭或流满脸泪</td></tr>
+              <tr><td>压抑怒意</td><td>眉心微压 → 下颌线绷直 → 喉结滚动一次 → 目光盯住一点不移开</td><td>夸张咆哮或大幅挥手</td></tr>
+              <tr><td>疏离冷漠</td><td>嘴角平直或轻撇 → 上眼睑半垂 → 头部与手部动作极少</td><td>频繁眨眼或额外微表情</td></tr>
+              <tr><td>紧张戒备</td><td>胸口呼吸变浅 → 手指虚握后松开 → 身体重心略侧移 → 喉部轻咽</td><td>仅肩膀抖动但面部完全僵硬</td></tr>
+              <tr><td>突发震惊</td><td>嘴唇微张 → 呼吸停顿半拍 → 瞳孔聚焦定住 → 全身短促静止</td><td>来不及定住直接跳到哭闹</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="pg-fold">
+        <summary><span><span class="pg-tag">高密动作</span>四、动作 / 战斗戏因果链与连续性账本</span></summary>
+        <div class="pg-fold-body">
+          <ul>
+            <li><b>每拍写全六要素</b>：进攻意图 → 挥出轨迹 → 接触或擦过部位 → 受力位移与重心变化 → 地面/器物环境反馈 → 余势引发的下一记反击；不要用“双方激烈交手”“招式凌厉”等概括词替代。</li>
+            <li><b>接触密度上限</b>：10 秒内建议不超过 2–3 次关键有效接触，多镜切换使用 <code class="mono">[Shot 1]</code>、<code class="mono">[Shot 2]</code> 标明切点；每次运镜须由动作触发（如“因肘击命中而甩镜跟拍后退”）。</li>
+            <li><b>连续性铁则</b>：参考图未出现的武器或服饰不凭空追加；不把 A 的道具混给 B；人物屏幕左右站位关系不无故越轴翻转；衣料破损、擦伤等状态在后续镜头延续一致。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="pg-fold">
+        <summary><span><span class="pg-tag">声音设计</span>五、对白、拟音与配乐分层配合</span></summary>
+        <div class="pg-fold-body">
+          <ul>
+            <li><b>时间轴绑音</b>：脚步踩踏、布料摩擦、金属碰撞、开关门声必须写在对应动作发生的那一句或那一片段里，不要把全片声音全堆到结尾段落。</li>
+            <li><b>声桥与留白</b>：关键撞击、情绪转折或悬停前 1 秒可将背景配乐抽空，只留风声或呼吸声底噪，比从头到尾铺满鼓点更有张力。</li>
+            <li><b>无配乐写法</b>：若成片需纯实景环境音或准备后期自行配乐，请在 <code class="mono">non_diegetic_music:</code> 写明 <code class="mono">N/A</code>（并配合纯环境拟音）。</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="pg-fold">
+        <summary><span><span class="pg-tag">换人与分镜</span>六、换人参考自查与 17k+5 切镜提醒</span></summary>
+        <div class="pg-fold-body">
+          <ul>
+            <li><b>多切镜必先检测</b>：当原参考视频内部存在多次硬切（Jump Cut）时，先点「检测切镜」确认切点时间轴；每段切镜镜头在 <code class="mono">detailed_description</code> 按 <code class="mono">[Shot n]</code> 分段写动作与朝向，能显著减少换人后人物错位或越轴闪烁。</li>
+            <li><b>人物外观去污染</b>：替换原片主体时，在替换描述中禁止沿用原片角色自带的发饰、帽檐、配剑或长裙摆外形；需要保留原片道具交互时明确写“持原片同位置道具”。</li>
+            <li><b>分镜板帧数计算</b>：H3 为 24fps，单镜时长与 <code class="mono">17k+5</code> 帧数自动对齐（例如 5s 对应 124 帧、10s 对应 245 帧）；分镜卡切入点应避开快速模糊帧，优先用清晰稳态帧作交接。</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+    <div class="modal-f">
+      <span class="sub">提示词指南仅供撰写结构自检参考，可通过 AI 看片写词或 AI 写词功能结合具体画面自动生成</span>
+      <button type="button" class="btn btn-sm btn-blue" onclick="closeModal('promptGuideModal')">关闭手册</button>
+    </div>
+  </div>
+</div>
+
 <!-- Fullscreen Restart Overlay -->
 <div class="restart-overlay hidden" id="restartOverlay">
   <div class="restart-card">
@@ -3988,7 +4250,7 @@ const state = {
     maskInvert: false, maskGrow: 0, maskFeather: 12, denoise: 0.75, diffDiffusion: 'auto', facefix: false,
     refmods: [],
     prompt: '', aspect: '9:16', mp: '4mp', customW: 1536, customH: 2720, lora: 'none', loraStr: 0.8, extraLoras: [],
-    upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
+    colorMatch: 'off', upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
     upscalerDetail: 1.0, upscalerInterval: 15, upscalerColorFix: 'lab', upscalerTile: 0, lastUpscaler: 'relayvsr',
     outName: '', batchCount: 1, batchSeedMode: 'random'
   },
@@ -4142,10 +4404,114 @@ function closeModal(id) {
   if (id === 'modelsModal') {
     const banner = modal.querySelector('#taskBanner');
     if (banner) {
-      document.querySelector('.topbar').after(banner);
+      const anchor = document.getElementById('hwBar') || document.querySelector('.topbar');
+      if (anchor) anchor.after(banner);
       if (logAutoScroll) scrollTermToBottom(true);
     }
   }
+}
+
+function openPromptGuideModal() {
+  openModal('promptGuideModal');
+}
+
+function toggleAllPromptGuideSections(expand) {
+  document.querySelectorAll('#promptGuideBody details.pg-fold').forEach(d => {
+    d.open = !!expand;
+  });
+}
+
+function syncLayoutStickyOffsets() {
+  const root = document.documentElement;
+  if (!root || !root.style) return;
+  const tb = document.querySelector('.topbar');
+  const hw = document.getElementById('hwBar');
+  const rail = document.getElementById('proRail');
+  const tbH = (tb && typeof tb.getBoundingClientRect === 'function')
+    ? Math.max(0, Math.round(tb.getBoundingClientRect().height))
+    : 54;
+  let hwH = 0;
+  if (hw && typeof hw.getBoundingClientRect === 'function' && !hw.classList?.contains('hidden')) {
+    const hwPos = typeof getComputedStyle === 'function' ? (getComputedStyle(hw)?.position || 'sticky') : 'sticky';
+    if (hwPos === 'sticky') hwH = Math.max(0, Math.round(hw.getBoundingClientRect().height));
+  }
+  let railH = 0;
+  if (rail && mode === 'pro' && typeof rail.getBoundingClientRect === 'function') {
+    const pv = document.getElementById('proView');
+    if (!pv?.classList?.contains('hidden')) railH = Math.max(0, Math.round(rail.getBoundingClientRect().height));
+  }
+  root.style.setProperty('--topbar-h', `${tbH || 54}px`);
+  root.style.setProperty('--hwbar-h', `${hwH}px`);
+  root.style.setProperty('--rail-h', `${railH}px`);
+}
+
+let _layoutStickyObserver = null;
+function initLayoutStickyObserver() {
+  syncLayoutStickyOffsets();
+  if (typeof ResizeObserver === 'function' && !_layoutStickyObserver) {
+    _layoutStickyObserver = new ResizeObserver(() => syncLayoutStickyOffsets());
+    ['.topbar', '#hwBar', '#proRail'].forEach(sel => {
+      const el = document.querySelector(sel);
+      if (el) _layoutStickyObserver.observe(el);
+    });
+  }
+  if (!window._layoutStickyResizeBound) {
+    window._layoutStickyResizeBound = true;
+    window.addEventListener('resize', syncLayoutStickyOffsets);
+  }
+}
+
+let _hwTimer = null;
+async function refreshHw() {
+  if (typeof document !== 'undefined' && document.hidden) return;
+  try {
+    const d = await apiJson('/api/hw');
+    if (!d || d.ok === false) return;
+    const g = d.gpu || {};
+    const gpuEl = document.getElementById('hwGpu');
+    const vramEl = document.getElementById('hwVram');
+    const cpuEl = document.getElementById('hwCpu');
+    const ramEl = document.getElementById('hwRam');
+    const runEl = document.getElementById('hwRun');
+    if (gpuEl) {
+      if (g.ok) {
+        const parts = [`${Math.round(Number(g.util || 0))}%`];
+        if (g.temp != null) parts.push(`${Math.round(Number(g.temp))}°C`);
+        if (g.power != null) parts.push(`${Math.round(Number(g.power))}W`);
+        gpuEl.textContent = parts.join(' · ');
+        gpuEl.title = g.device || '';
+      } else {
+        gpuEl.textContent = 'N/A';
+      }
+    }
+    if (vramEl) {
+      vramEl.textContent = g.ok && g.mem_total_gb
+        ? `${Number(g.mem_used_gb || 0).toFixed(1)}/${Number(g.mem_total_gb).toFixed(1)}G`
+        : '--';
+    }
+    if (cpuEl) {
+      cpuEl.textContent = (d.cpu && d.cpu.pct != null) ? `${Math.round(Number(d.cpu.pct))}%` : '--';
+    }
+    if (ramEl) {
+      const r = d.ram || {};
+      ramEl.textContent = r.total_gb ? `${Number(r.used_gb || 0).toFixed(1)}/${Number(r.total_gb).toFixed(1)}G` : '--';
+    }
+    if (runEl) {
+      const rInfo = d.run || {};
+      const txt = String(rInfo.text || '');
+      const translate = (s) => (typeof I18n !== 'undefined' && typeof I18n.text === 'function') ? I18n.text(s) : s;
+      runEl.textContent = txt ? translate(txt) : '';
+      runEl.title = rInfo.detail ? translate(String(rInfo.detail)) : (txt ? translate(txt) : '');
+      runEl.classList?.toggle('empty', !txt);
+    }
+  } catch {}
+  syncLayoutStickyOffsets();
+}
+
+function startHwWatch() {
+  refreshHw();
+  if (_hwTimer) clearInterval(_hwTimer);
+  _hwTimer = setInterval(refreshHw, 3000);
 }
 
 async function apiJson(url, opts = {}) {
@@ -4864,6 +5230,7 @@ function renderProRail() {
     </button>`).join('');
   syncRailFromDom();
   updateStepSummaries();
+  syncLayoutStickyOffsets();
 }
 
 const DEFAULT_STEP = { swap: 'ps-2', video: 'pv-2', image: 'pi-2', upscale: 'pu-1' };
@@ -4902,6 +5269,7 @@ function resetSteps(taskKey) {
   stepCardsOf(taskKey).forEach(c => c.classList.toggle('collapsed', c.id !== def));
   syncRailFromDom();
   updateStepSummaries();
+  syncLayoutStickyOffsets();
 }
 
 function setCardSummary(cardId, text) {
@@ -5005,6 +5373,7 @@ function setMode(m, persist = false) {
   syncBeginnerRecipeSelect();
   updateBeginnerSyncBanner();
   schedulePreview(true);
+  syncLayoutStickyOffsets();
   if (persist) apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ user_ui_mode: m }) }).catch(() => {});
 }
 
@@ -5030,6 +5399,7 @@ function setTask(t) {
   syncBatchUiFromState();
   updateBeginnerSyncBanner();
   schedulePreview(true);
+  syncLayoutStickyOffsets();
 }
 
 function syncBatchField(field, val) {
@@ -5083,6 +5453,10 @@ function setSwapEngine(eng, opts = {}) {
   toggleEl('psRef2vaDescWrap', isEdit);
   toggleEl('psSwapFlagsRow', isEdit);
   toggleEl('psResetPromptBtn', isEdit);
+  toggleEl('bSwapWatchPromptBtn', isEdit);
+  toggleEl('psWatchPromptBtn', isEdit);
+  toggleEl('bSwapDetectCutsBtn', isEdit);
+  toggleEl('pSwapDetectCutsBtn', isEdit);
 
   const bT2 = document.getElementById('bSwapStep2Title');
   if (bT2) bT2.textContent = isEdit ? '描述视频修改与关键帧锚定' : (isRemake ? '描述新角色（可选关键帧锚定）' : '告诉 AI 怎么换');
@@ -6039,6 +6413,14 @@ function syncImgField(field, val) {
     document.getElementById('bImgLoraStr').classList.toggle('hidden', val === 'none');
   }
   if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); document.getElementById('bImgLoraStr').value = val; document.getElementById('piLoraStr').value = val; }
+  if (field === 'colorMatch') {
+    const cm = val === 'reinhard' ? 'reinhard' : 'off';
+    state.image.colorMatch = cm;
+    const bCm = document.getElementById('bImgColorMatch');
+    const pCm = document.getElementById('piColorMatch');
+    if (bCm && bCm.value !== cm) bCm.value = cm;
+    if (pCm && pCm.value !== cm) pCm.value = cm;
+  }
 
   const sz = getActiveCanvasSize('image');
   document.getElementById('bImgSizePill').textContent = sz;
@@ -6351,7 +6733,7 @@ function pickFile(target) {
   const isShotRm = target.startsWith('shotRefmod:');
   inp.multiple = (target === 'vidMulti' || target === 'imgRef' || target === 'swapExtra' || target === 'refmodSrc' || isShotRm);
   if (target === 'comfyJson') inp.accept = '.json,application/json';
-  else if (target === 'swapVid' || target === 'vidCanvas') inp.accept = 'video/*';
+  else if (target === 'swapVid' || target === 'vidCanvas' || target === 'vidDetectCuts') inp.accept = 'video/*';
   else if (target === 'vidMask') inp.accept = 'image/*,video/*';
   else if (target === 'vidAudio') inp.accept = '.wav,.mp3,.m4a,.flac,.ogg,audio/*';
   else if (target === 'upscaleInput') inp.accept = 'image/*,video/*';
@@ -6379,7 +6761,7 @@ function classifyDroppedFile(f) {
 function acceptDroppedFile(target, f) {
   const kind = classifyDroppedFile(f);
   if (target === 'comfyJson') return kind === 'json' ? '' : '请拖入工作流配置文件';
-  if (target === 'swapVid' || target === 'vidCanvas') return kind === 'video' ? '' : '该上传框仅支持视频文件';
+  if (target === 'swapVid' || target === 'vidCanvas' || target === 'vidDetectCuts') return kind === 'video' ? '' : '该上传框仅支持视频文件';
   if (target === 'vidAudio') return kind === 'audio' ? '' : '该上传框仅支持音频文件';
   if (target === 'vidMask' || target === 'upscaleInput') return (kind === 'image' || kind === 'video') ? '' : '该上传框仅支持图片或视频文件';
   if (target === 'vidMulti' || target === 'refmodSrc' || target.startsWith('shotRefmod:')) return (kind === 'image' || kind === 'video' || kind === 'audio') ? '' : '请拖入图片或音视频文件';
@@ -6603,6 +6985,9 @@ function applyUploadedFile(target, d) {
   } else if (target === 'imgRef') {
     if (state.image.refs.length < 9) state.image.refs.push({ path: d.path, url: d.url, name: d.orig_name });
     renderImgRefList();
+  } else if (target === 'vidDetectCuts') {
+    applyDetectedCutsFromVideo(d.path);
+    return;
   } else if (target === 'upscaleInput') {
     state.upscale.inputPath = d.path;
     state.upscale.inputUrl = d.url;
@@ -7532,6 +7917,8 @@ async function aiAnalyzeSwap(kind, btn) {
     } else {
       syncSwapField('target', res.target_desc || '');
       document.getElementById('bSwapShotNote').textContent = res.shot_note || '';
+      const pSn = document.getElementById('pSwapShotNote');
+      if (pSn) pSn.textContent = res.shot_note || '';
       toast(res.shot_note || 'AI 已分析原视频主体');
     }
   } catch (err) {
@@ -7571,6 +7958,121 @@ async function aiPolishSwap(btn) {
     }
   } catch (err) { toast(err.message); }
   finally { btn.disabled = false; btn.textContent = orig; }
+}
+
+async function aiWatchSwapPrompt(btn) {
+  if ((state.swap.engine || 'ref2va') === 'viggle_edit') {
+    toast('Viggle 编辑模式无需使用换人看片写词，请改用『AI 写词 / 扩写』');
+    return;
+  }
+  if (!state.swap.rolePath) { toast('请先上传目标角色参考图'); return; }
+  if (!state.swap.vidPath) { toast('请先上传原动作视频'); return; }
+  const btnEl = btn || document.getElementById(mode === 'pro' ? 'psWatchPromptBtn' : 'bSwapWatchPromptBtn');
+  const orig = btnEl ? (typeof I18n !== 'undefined' && typeof I18n.sourceText === 'function' ? I18n.sourceText(btnEl) : btnEl.textContent) : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '看片写词中...'; }
+  try {
+    const promptStyle = mode === 'pro'
+      ? (document.getElementById('pSwapStyle')?.value || 'h3_6section')
+      : 'h3_6section';
+    const keepBgEl = document.getElementById('psKeepBg');
+    const keepBg = mode === 'pro' && keepBgEl ? !!keepBgEl.checked : true;
+    const audioMode = document.getElementById('psAudio')?.value || 'auto';
+    const seconds = state.swap.durMode === 'preview_5s' ? 5.0 : Number(state.swap.vidMeta?.duration || 0);
+    const res = await apiJson('/api/swap/watch-prompt', {
+      method: 'POST',
+      body: JSON.stringify({
+        role_image: state.swap.rolePath,
+        guide_video: state.swap.vidPath,
+        extra_images: (state.swap.extraRefs || []).map(x => x.path),
+        prompt_style: promptStyle,
+        swap_engine: state.swap.engine || 'ref2va',
+        keep_bg: keepBg,
+        keep_audio: audioMode !== 'mute',
+        blur_mode: state.swap.blurMode || 'none',
+        seconds,
+        notes: state.swap.target || ''
+      })
+    });
+    const meta = res.meta || {};
+    if (meta.char_type) setSwapCharType(meta.char_type);
+    if (typeof meta.is_turnaround === 'boolean') syncSwapField('turn', meta.is_turnaround);
+    if (meta.target_desc) syncSwapField('target', meta.target_desc);
+    syncSwapField('customPrompt', res.prompt || '');
+    captureDraftPrompt('swap', res.prompt || '');
+    const warnCnt = Array.isArray(res.lint_warnings) ? res.lint_warnings.length : 0;
+    const warnSuffix = warnCnt ? `（${warnCnt} 条提示词密度建议）` : '';
+    if (mode !== 'pro') {
+      setMode('pro');
+      expandStep('ps-2');
+      toast(`AI 看片写词已生成提示词，已切至专家模式展示完整指令${warnSuffix}`);
+    } else {
+      toast(`AI 看片写词已生成换人提示词${warnSuffix}`);
+    }
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+function triggerStoryboardDetectCuts() {
+  pickFile('vidDetectCuts');
+}
+
+async function applyDetectedCutsFromVideo(videoPath) {
+  if (!videoPath) return;
+  try {
+    const res = await apiJson('/api/video/detect-cuts', {
+      method: 'POST',
+      body: JSON.stringify({ video_path: videoPath })
+    });
+    const segs = Array.isArray(res.segments) ? res.segments : [];
+    if (!segs.length) {
+      toast('未检测到有效分段');
+      return;
+    }
+    state.video.shots = segs.map((seg, idx) => ({
+      prompt: '',
+      seconds: Math.max(1, Number(seg.duration) || 5),
+      frames: Number(seg.target_frames) || undefined,
+      chain: idx > 0
+    }));
+    setVidSubmode('shots');
+    renderShotCards();
+    updateStepSummaries();
+    schedulePreview();
+    const cutsCnt = Array.isArray(res.cuts) ? res.cuts.length : 0;
+    toast(`已识别 ${cutsCnt} 个切点，拆分为 ${segs.length} 个分镜`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function detectSwapGuideCuts() {
+  if (!state.swap.vidPath) { toast('请先上传原动作视频'); return; }
+  const btns = ['bSwapDetectCutsBtn', 'pSwapDetectCutsBtn'].map(id => document.getElementById(id)).filter(Boolean);
+  const orig = btns.map(b => (typeof I18n !== 'undefined' && typeof I18n.sourceText === 'function' ? I18n.sourceText(b) : b.textContent));
+  btns.forEach(b => { b.disabled = true; b.textContent = '检测中...'; });
+  try {
+    const res = await apiJson('/api/video/detect-cuts', {
+      method: 'POST',
+      body: JSON.stringify({ video_path: state.swap.vidPath })
+    });
+    const cuts = Array.isArray(res.cuts) ? res.cuts : [];
+    const segs = Array.isArray(res.segments) ? res.segments : [];
+    const note = cuts.length
+      ? `检测到 ${cuts.length} 处硬切 (${cuts.map(c => `${c}s`).join(', ')})，共 ${segs.length} 段`
+      : `未检测到硬切 · 单镜连续 (${res.duration || 0}s)`;
+    const bSn = document.getElementById('bSwapShotNote');
+    const pSn = document.getElementById('pSwapShotNote');
+    if (bSn) bSn.textContent = note;
+    if (pSn) pSn.textContent = note;
+    toast(note);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btns.forEach((b, idx) => { b.disabled = false; b.textContent = orig[idx]; });
+  }
 }
 
 async function aiVideoPrompt(btn, opts = {}) {
@@ -7675,6 +8177,121 @@ async function aiImagePrompt(btn) {
     toast('AI 摄影提示词已写入');
   } catch (err) { toast(err.message); }
   finally { btn.disabled = false; btn.textContent = orig; }
+}
+
+async function aiWatchSwapPrompt(btn) {
+  if ((state.swap.engine || 'ref2va') === 'viggle_edit') {
+    toast('Viggle 编辑模式无需使用换人看片写词，请改用『AI 写词 / 扩写』');
+    return;
+  }
+  if (!state.swap.rolePath) { toast('请先上传目标角色参考图'); return; }
+  if (!state.swap.vidPath) { toast('请先上传原动作视频'); return; }
+  const btnEl = btn || document.getElementById(mode === 'pro' ? 'psWatchPromptBtn' : 'bSwapWatchPromptBtn');
+  const orig = btnEl ? (typeof I18n !== 'undefined' && typeof I18n.sourceText === 'function' ? I18n.sourceText(btnEl) : btnEl.textContent) : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '看片写词中...'; }
+  try {
+    const promptStyle = mode === 'pro'
+      ? (document.getElementById('pSwapStyle')?.value || 'h3_6section')
+      : 'h3_6section';
+    const keepBgEl = document.getElementById('psKeepBg');
+    const keepBg = mode === 'pro' && keepBgEl ? !!keepBgEl.checked : true;
+    const audioMode = document.getElementById('psAudio')?.value || 'auto';
+    const seconds = state.swap.durMode === 'preview_5s' ? 5.0 : Number(state.swap.vidMeta?.duration || 0);
+    const res = await apiJson('/api/swap/watch-prompt', {
+      method: 'POST',
+      body: JSON.stringify({
+        role_image: state.swap.rolePath,
+        guide_video: state.swap.vidPath,
+        extra_images: (state.swap.extraRefs || []).map(x => x.path),
+        prompt_style: promptStyle,
+        swap_engine: state.swap.engine || 'ref2va',
+        keep_bg: keepBg,
+        keep_audio: audioMode !== 'mute',
+        blur_mode: state.swap.blurMode || 'none',
+        seconds,
+        notes: state.swap.target || ''
+      })
+    });
+    const meta = res.meta || {};
+    if (meta.char_type) setSwapCharType(meta.char_type);
+    if (typeof meta.is_turnaround === 'boolean') syncSwapField('turn', meta.is_turnaround);
+    if (meta.target_desc) syncSwapField('target', meta.target_desc);
+    syncSwapField('customPrompt', res.prompt || '');
+    captureDraftPrompt('swap', res.prompt || '');
+    const warnCnt = Array.isArray(res.lint_warnings) ? res.lint_warnings.length : 0;
+    const warnSuffix = warnCnt ? `（${warnCnt} 条提示词密度建议）` : '';
+    if (mode !== 'pro') {
+      setMode('pro');
+      expandStep('ps-2');
+      toast(`AI 看片写词已生成提示词，已切至专家模式展示完整指令${warnSuffix}`);
+    } else {
+      toast(`AI 看片写词已生成换人提示词${warnSuffix}`);
+    }
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+function triggerStoryboardDetectCuts() {
+  pickFile('vidDetectCuts');
+}
+
+async function applyDetectedCutsFromVideo(videoPath) {
+  if (!videoPath) return;
+  try {
+    const res = await apiJson('/api/video/detect-cuts', {
+      method: 'POST',
+      body: JSON.stringify({ video_path: videoPath })
+    });
+    const segs = Array.isArray(res.segments) ? res.segments : [];
+    if (!segs.length) {
+      toast('未检测到有效分段');
+      return;
+    }
+    state.video.shots = segs.map((seg, idx) => ({
+      prompt: '',
+      seconds: Math.max(1, Number(seg.duration) || 5),
+      frames: Number(seg.target_frames) || undefined,
+      chain: idx > 0
+    }));
+    setVidSubmode('shots');
+    renderShotCards();
+    updateStepSummaries();
+    schedulePreview();
+    const cutsCnt = Array.isArray(res.cuts) ? res.cuts.length : 0;
+    toast(`已识别 ${cutsCnt} 个切点，拆分为 ${segs.length} 个分镜`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function detectSwapGuideCuts() {
+  if (!state.swap.vidPath) { toast('请先上传原动作视频'); return; }
+  const btns = ['bSwapDetectCutsBtn', 'pSwapDetectCutsBtn'].map(id => document.getElementById(id)).filter(Boolean);
+  const orig = btns.map(b => (typeof I18n !== 'undefined' && typeof I18n.sourceText === 'function' ? I18n.sourceText(b) : b.textContent));
+  btns.forEach(b => { b.disabled = true; b.textContent = '检测中...'; });
+  try {
+    const res = await apiJson('/api/video/detect-cuts', {
+      method: 'POST',
+      body: JSON.stringify({ video_path: state.swap.vidPath })
+    });
+    const cuts = Array.isArray(res.cuts) ? res.cuts : [];
+    const segs = Array.isArray(res.segments) ? res.segments : [];
+    const note = cuts.length
+      ? `检测到 ${cuts.length} 处硬切 (${cuts.map(c => `${c}s`).join(', ')})，共 ${segs.length} 段`
+      : `未检测到硬切 · 单镜连续 (${res.duration || 0}s)`;
+    const bSn = document.getElementById('bSwapShotNote');
+    const pSn = document.getElementById('pSwapShotNote');
+    if (bSn) bSn.textContent = note;
+    if (pSn) pSn.textContent = note;
+    toast(note);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btns.forEach((b, idx) => { b.disabled = false; b.textContent = orig[idx]; });
+  }
 }
 
 function insertCutSymbol() {
@@ -8255,6 +8872,7 @@ function buildTaskPayload(forSubmit = false) {
     upscaler_interval: Math.round(numOr(state.image.upscalerInterval, 15)),
     upscaler_color_fix: state.image.upscalerColorFix || 'lab',
     upscaler_tile: Math.round(numOr(state.image.upscalerTile, 0)),
+    color_match: state.image.colorMatch || 'off',
     extra_args: isPro ? document.getElementById('piExtra').value : '',
     expert_override: isPro && expertOverride
   };
@@ -9181,6 +9799,9 @@ function startTaskWatch(resume = false) {
           document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;
           document.getElementById('taskProg').textContent = downloadText || (st.elapsed_text ? `总耗时 ${st.elapsed_text}` : '');
           toast(st.elapsed_text ? `任务已完成 · 总耗时 ${st.elapsed_text}` : '任务已完成');
+          document.getElementById('logPanel')?.classList.add('hidden');
+          userCollapsedLog = true;
+          syncToggleLogBtn();
           if (st.last_result && st.last_result.kind === 'update') {
             if (st.last_result.ready_to_restart) {
               await triggerUpdateRestart(st.last_result);
@@ -9769,6 +10390,7 @@ function applyMetaParamsToWorkspace(kind, p) {
     if (p.upscaler_detail != null) syncChainedUpscale('image', 'detail', p.upscaler_detail);
     if (p.upscaler_color_fix != null) syncChainedUpscale('image', 'colorFix', p.upscaler_color_fix);
     if (p.upscaler_tile != null) syncChainedUpscale('image', 'tile', p.upscaler_tile);
+    syncImgField('colorMatch', p.color_match || 'off');
     if (p.extra_args != null) document.getElementById('piExtra').value = p.extra_args;
     schedulePreview(true);
   } else if (kind === 'swap') {
@@ -11606,6 +12228,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
   } catch {}
   await I18n.ready;
+  initLayoutStickyObserver();
   bindTermScrollListener();
   syncVidField('aspect', '16:9');
   syncImgField('aspect', '9:16');
@@ -11617,6 +12240,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   bindDropZones();
   setShotsMode('frames', { silent: true });
   await Promise.all([loadStatus(), loadRecipes(), loadPromptBank(), loadGallery()]);
+  syncLayoutStickyOffsets();
+  startHwWatch();
   if (appStatus?.config?.auto_check_update !== false) {
     checkStudioUpdate(false, { silent: true });
   }

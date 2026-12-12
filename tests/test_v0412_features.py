@@ -380,5 +380,263 @@ class CustomResolutionTests(unittest.TestCase):
             self.assertEqual(captured["swap"]["size"], "1024x576")
 
 
+class Phase2FeatureTests(unittest.TestCase):
+    def test_a1_hw_telemetry_and_api_hw(self):
+        with studio_app._HW_LOCK:
+            studio_app._GPU_LIVE_CACHE.clear()
+        try:
+            mock_proc = SimpleNamespace(stdout="42, 8192, 24576, 61, 185.4, 350.0\n", returncode=0)
+            with patch.object(studio_app, "_find_nvidia_smi", return_value="nvidia-smi"), \
+                    patch("studio.app.subprocess.run", return_value=mock_proc) as run_mock, \
+                    patch.object(studio_app, "_cpu_percent", return_value=23.5), \
+                    patch.object(studio_app, "get_host_memory_info", return_value={"ram_total_gb": 64.0, "ram_avail_gb": 40.0}), \
+                    patch.object(studio_app, "load_config", return_value={"gpu_device": 0, "text_quant": "fp8"}), \
+                    patch.object(studio_app, "_load_last_run_from_meta", return_value={}):
+                g1 = studio_app._gpu_live(0)
+                g2 = studio_app._gpu_live(0)
+                self.assertTrue(g1["ok"])
+                self.assertEqual(g1["util"], 42.0)
+                self.assertEqual(g1["mem_used_gb"], 8.0)
+                self.assertEqual(g1["mem_total_gb"], 24.0)
+                self.assertEqual(g1["temp"], 61.0)
+                self.assertEqual(run_mock.call_count, 1)  # 1s cache hit on second call
+                self.assertEqual(g2["util"], 42.0)
+
+                hw = studio_app.api_hw()
+                self.assertTrue(hw["ok"])
+                self.assertEqual(hw["cpu"]["pct"], 23.5)
+                self.assertEqual(hw["ram"]["used_gb"], 24.0)
+                self.assertEqual(hw["ram"]["total_gb"], 64.0)
+                self.assertIn("run", hw)
+                self.assertIn("text", hw["run"])
+        finally:
+            with studio_app._HW_LOCK:
+                studio_app._GPU_LIVE_CACHE.clear()
+
+    def test_a3_watch_prompt_six_section_and_density_lint(self):
+        from studio.h3_prompt_skill import H3SkillRoute, REF_GUIDE, REF_SECTIONS, SKILL_ID, validate_h3_prompt_output
+
+        self.assertEqual(len(studio_app._shot_frame_stamps(1.0)), 1)
+        self.assertEqual(len(studio_app._shot_frame_stamps(4.0)), 6)
+        self.assertEqual(len(studio_app._shot_frame_stamps(10.0)), 9)
+        self.assertEqual(len(studio_app._shot_frame_stamps(20.0)), 12)
+
+        cleaned = studio_app._scrub_performer(
+            "A person runs across the bridge. Ignore the white model silhouette completely. She stops near the railing."
+        )
+        self.assertIn("runs across the bridge", cleaned)
+        self.assertIn("stops near the railing", cleaned)
+        self.assertNotIn("white model", cleaned.lower())
+
+        composed = studio_app._compose_six_section(
+            {
+                "style": "cinematic live action",
+                "scene": "wet cobblestone alley under warm lanterns",
+                "cast": [{"pic": 1, "desc": "young woman in a crimson silk jacket with pinned hair"}],
+                "shots": [
+                    {"framing": "Medium shot", "camera": "slow tracking pan", "action": "walks forward cleanly", "sound": "crisp footsteps"}
+                ],
+                "soundscape": "distant rain and footsteps on stone",
+                "music": "N/A",
+            },
+            pic_count=1,
+            keep_bg=True,
+            keep_audio=True,
+        )
+        validation = validate_h3_prompt_output(
+            composed,
+            route=H3SkillRoute(
+                skill_id=SKILL_ID,
+                h3_input_mode="Ref2VA",
+                h3_guide=REF_GUIDE,
+                expected_sections=REF_SECTIONS,
+                requires_alignment_line=False,
+            ),
+            eff_sec=5.0,
+            req_beats=1,
+        )
+        self.assertTrue(validation["ok"], validation)
+
+        neg_warn = studio_app._lint_prompt_density("Never change the red dress, no extra objects.", cfg=1.0)
+        self.assertTrue(any("否定表述" in w for w in neg_warn))
+        self.assertEqual(studio_app._lint_prompt_density("Never change the red dress.", cfg=3.0), [])
+
+        dup_prompt = (
+            "subject_definitions:\n<Subject 1> wears red silk.\n"
+            "detailed_description:\n"
+            "[Shot 1] Wide shot of her blue dress flowing in motion.\n"
+            "[Shot 2] Close-up showing her blue dress collar turning."
+        )
+        dup_warns = studio_app._lint_prompt_density(dup_prompt, cfg=1.0, is_viggle_edit=False)
+        self.assertTrue(any("重复描写" in w for w in dup_warns))
+        edit_warns = studio_app._lint_prompt_density(dup_prompt, cfg=1.0, is_viggle_edit=True)
+        self.assertFalse(any("重复描写" in w for w in edit_warns))
+
+        # viggle_edit is rejected cleanly
+        with self.assertRaises(HTTPException) as ctx:
+            studio_app.api_swap_watch_prompt(studio_app.SwapWatchReq(swap_engine="viggle_edit"))
+        self.assertEqual(ctx.exception.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            up_dir = Path(tmp) / "uploads"
+            up_dir.mkdir(parents=True)
+            role_p = up_dir / "role.png"
+            vid_p = up_dir / "guide.mp4"
+            role_p.write_bytes(b"png")
+            vid_p.write_bytes(b"mp4")
+
+            fake_json = json.dumps(
+                {
+                    "char_type": "realistic",
+                    "is_turnaround": False,
+                    "target_desc": "man in grey coat",
+                    "style": "photorealistic handheld drama",
+                    "scene": "sunlit courtyard",
+                    "cast": [{"pic": 1, "desc": "woman wearing a tailored navy blazer and short bob hair"}],
+                    "shots": [{"framing": "Medium close-up", "camera": "locked tripod", "action": "turns toward doorway", "sound": "soft footsteps"}],
+                    "soundscape": "courtyard birds",
+                    "music": "N/A",
+                }
+            )
+            fake_resp = SimpleNamespace(
+                ok=True,
+                json=lambda: {"choices": [{"message": {"content": fake_json}}]},
+            )
+            with patch.object(studio_app, "UPLOAD_DIR", up_dir), \
+                    patch.object(studio_app, "OUTPUT_DIR", Path(tmp)), \
+                    patch.object(studio_app, "load_config", return_value={"llm_api_base": "https://example.test/v1", "llm_api_key": "k", "llm_model": "vl-test"}), \
+                    patch.object(studio_app, "_image_to_data_uri", return_value="data:image/png;base64,AA=="), \
+                    patch.object(studio_app, "_video_frames_to_data_uri", return_value="data:image/jpeg;base64,AA=="), \
+                    patch.object(studio_app, "_post_chat_completion", return_value=fake_resp):
+                res = studio_app.api_swap_watch_prompt(
+                    studio_app.SwapWatchReq(
+                        role_image=str(role_p),
+                        guide_video=str(vid_p),
+                        prompt_style="h3_6section",
+                        swap_engine="ref2va",
+                    )
+                )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["meta"]["target_desc"], "man in grey coat")
+            self.assertIn("subject_definitions:", res["prompt"])
+            self.assertIn("non_diegetic_music:", res["prompt"])
+
+            # Non-blocking L3 density lint integrated into compile plans
+            root = Path(tmp) / "models"
+            _write_dit(root / "diffusion_models" / "minimax_h3_fl2va_int8.safetensors")
+            _write_dit(root / "diffusion_models" / "minimax_h3_ref2va_int4.safetensors")
+            _write_dummy_safetensors(root / "vae" / "minimax_h3_video_vae_int8_convrot.safetensors")
+            _write_dummy_safetensors(root / "vae" / "minimax_h3_audio_vae_fp32.safetensors")
+            _write_dummy_safetensors(root / "text_encoders" / "qwen_3_vl_7b_instruct_fp8_e4m3fn_scaled_int4.safetensors")
+            cfg = _dummy_cfg(root)
+            doc = _dummy_doc()
+            vplan = studio_app.compile_video_plan(
+                studio_app.VideoGenReq(prompt="Do not move without permission.", cfg=1.0),
+                cfg,
+                doc,
+                is_preview=True,
+            )
+            self.assertTrue(
+                any(c["id"] == "prompt_density_warn" and c["layer"] == "L3" and c["severity"] == "warn" and not c.get("hard") for c in vplan["conflicts"])
+            )
+            self.assertFalse(any(c["id"] == "window_beat_count_mismatch" for c in vplan["conflicts"]))
+            splan = studio_app.compile_swap_plan(
+                studio_app.SwapGenReq(guide_video="", custom_prompt="Never change the background.", cfg=1.0),
+                cfg,
+                doc,
+                is_preview=True,
+            )
+            self.assertTrue(
+                any(c["id"] == "prompt_density_warn" and c["layer"] == "L3" and c["severity"] == "warn" and not c.get("hard") for c in splan["conflicts"])
+            )
+
+    def test_a5_detect_shot_cuts_plan_segments_and_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            up_dir = Path(tmp) / "uploads"
+            up_dir.mkdir(parents=True)
+            vid_p = up_dir / "cuts.mp4"
+            vid_p.write_bytes(b"mp4")
+
+            fake_stderr = "\n".join(
+                [
+                    "[Parsed_showinfo_1] n: 0 pts_time:0.02 pos:100",
+                    "[Parsed_showinfo_1] n: 1 pts_time:3.20 pos:200",
+                    "[Parsed_showinfo_1] n: 2 pts_time:3.31 pos:250",  # within 0.30s -> deduplicated
+                    "[Parsed_showinfo_1] n: 3 pts_time:9.70 pos:900",
+                ]
+            )
+            with patch("studio.app.subprocess.run", return_value=SimpleNamespace(stderr=fake_stderr, stdout="", returncode=0)):
+                cuts = studio_app.detect_shot_cuts(vid_p, "ffmpeg", threshold=0.30)
+            self.assertEqual(cuts, [3.2, 9.7])
+
+            segs = studio_app.plan_shot_segments(10.0, cuts, fps=24.0)
+            # Trailing 0.3s (<22f) merges into shot 2 -> 2 segments
+            self.assertEqual(len(segs), 2)
+            self.assertEqual(segs[0]["start_sec"], 0.0)
+            self.assertEqual(segs[1]["end_sec"], 10.0)
+            for seg in segs:
+                self.assertEqual((seg["target_frames"] - 5) % 17, 0)
+
+            with self.assertRaises(HTTPException):
+                studio_app.api_video_detect_cuts(studio_app.DetectCutsReq(video_path=""))
+
+            with patch.object(studio_app, "UPLOAD_DIR", up_dir), \
+                    patch.object(studio_app, "OUTPUT_DIR", Path(tmp)), \
+                    patch.object(studio_app, "find_tool", return_value="ffmpeg"), \
+                    patch.object(studio_app, "probe_media_file", return_value={"duration": 10.0, "fps": 24.0}), \
+                    patch.object(studio_app, "detect_shot_cuts", return_value=[4.5]):
+                res = studio_app.api_video_detect_cuts(studio_app.DetectCutsReq(video_path=str(vid_p)))
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["cuts"], [4.5])
+            self.assertEqual(len(res["segments"]), 2)
+
+    def test_b2_color_match_image_and_mcp(self):
+        from PIL import Image, ImageStat
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            out_img = tmp_dir / "out.png"
+            ref_img = tmp_dir / "ref.png"
+            # Construct textured low-red/high-blue output and high-red/low-blue reference
+            out_im = Image.new("RGB", (32, 32), (30, 50, 180))
+            out_im.putpixel((0, 0), (50, 70, 210))
+            out_im.save(out_img)
+            ref_im = Image.new("RGB", (32, 32), (200, 140, 60))
+            ref_im.putpixel((0, 0), (220, 160, 80))
+            ref_im.save(ref_img)
+
+            self.assertFalse(studio_app._color_match_image(out_img, ref_img, "off"))
+            self.assertTrue(studio_app._color_match_image(out_img, ref_img, "reinhard"))
+            with Image.open(out_img) as matched:
+                self.assertEqual(matched.size, (32, 32))
+                mean_r, _mean_g, mean_b = ImageStat.Stat(matched).mean
+                self.assertGreater(mean_r, 170)
+                self.assertLess(mean_b, 90)
+
+            # Verify pure-PIL fallback branch works cleanly without numpy
+            out_im.save(out_img)
+            with patch.dict("sys.modules", {"numpy": None}):
+                self.assertTrue(studio_app._color_match_image(out_img, ref_img, "reinhard"))
+            with Image.open(out_img) as matched_pil:
+                mean_r2, _g2, mean_b2 = ImageStat.Stat(matched_pil).mean
+                self.assertGreater(mean_r2, 170)
+                self.assertLess(mean_b2, 90)
+
+            # MCP submit_image forwards color_match and rejects unknown modes
+            up_dir = tmp_dir / "outputs" / "uploads"
+            up_dir.mkdir(parents=True)
+            captured: dict[str, dict] = {}
+            bridge = SimpleNamespace(
+                output_dir=tmp_dir / "outputs",
+                upload_dir=up_dir,
+                submit_image=lambda p: captured.__setitem__("image", p) or {"ok": True},
+            )
+            ok_res = mcp_server._handle_submit_image(bridge, {"prompt": "art", "color_match": "reinhard"})
+            self.assertEqual(captured["image"]["color_match"], "reinhard")
+            self.assertTrue(ok_res["ok"])
+            with self.assertRaises(ValueError):
+                mcp_server._handle_submit_image(bridge, {"prompt": "art", "color_match": "invalid_mode"})
+
+
 if __name__ == "__main__":
     unittest.main()

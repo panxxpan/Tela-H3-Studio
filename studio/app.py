@@ -6039,7 +6039,7 @@ def compile_video_plan(
             fix_label="切回智能整段直出",
             fix_patch={"window_mode": "auto"},
         )
-    elif use_window and prompt_beats >= 2 and actual_windows != prompt_beats:
+    if use_window and prompt_beats >= 2 and actual_windows != prompt_beats:
         ideal_wf, ideal_wo = compute_window_for_beats(frames, prompt_beats, wo)
         ideal_cnt = count_h3_windows(frames, ideal_wf, ideal_wo)
         if ideal_cnt == prompt_beats:
@@ -6064,6 +6064,18 @@ def compile_video_plan(
             )
     elif not use_window and frames / 24.0 > MAX_SAFE_SINGLE_PASS_SECONDS:
         pass  # Evaluated uniformly via _analyze_video_window_safety guards below
+
+    if submode != "shots" and (req.prompt or "").strip():
+        for dwarn in _lint_prompt_density(req.prompt, cfg=eff_cfg, is_viggle_edit=False):
+            _add_conflict(
+                conflicts,
+                cid="prompt_density_warn",
+                layer="L3",
+                severity="warn",
+                hard=False,
+                message=dwarn,
+                expert_override=bool(req.expert_override),
+            )
 
     wsafe = _analyze_video_window_safety(req, cfg, vplan, frames, tw, th, use_window, vram_gb)
     dur_s = wsafe["dur"]
@@ -7008,6 +7020,18 @@ def compile_swap_plan(
             ),
             **fix_kw,
         )
+
+    if (req.custom_prompt or "").strip():
+        for dwarn in _lint_prompt_density(req.custom_prompt, cfg=eff_cfg, is_viggle_edit=(swap_engine == "viggle_edit")):
+            _add_conflict(
+                conflicts,
+                cid="prompt_density_warn",
+                layer="L3",
+                severity="warn",
+                hard=False,
+                message=dwarn,
+                expert_override=bool(req.expert_override),
+            )
 
     cli_swap_ckpt = resolve_model_cli_spec(final_ckpt, scan_rm.get("available_dit", []))
     cli_swap_lora = resolve_model_cli_spec(final_lora, scan_rm.get("available_loras", []))
@@ -8177,6 +8201,24 @@ class PolishPromptReq(BaseModel):
     window_beats: int = 1
 
 
+class SwapWatchReq(BaseModel):
+    role_image: str = ""
+    guide_video: str = ""
+    extra_images: list[str] = []
+    prompt_style: str = "h3_6section"
+    swap_engine: str = "ref2va"
+    keep_bg: bool = True
+    keep_audio: bool = True
+    blur_mode: str = "none"
+    seconds: float = 0.0
+    notes: str = ""
+
+
+class DetectCutsReq(BaseModel):
+    video_path: str = ""
+    threshold: float = 0.30
+
+
 class ComfyParseReq(BaseModel):
     raw_json: str
 
@@ -8226,6 +8268,7 @@ class ImageGenReq(BaseModel):
     denoise: float = 0.75
     diff_diffusion: str = "auto"
     facefix: bool = False
+    color_match: str = "off"  # off | reinhard
     refmods: list[Any] = []
     gpu_limit: int | None = None
     sampler: str = "auto"
@@ -8284,6 +8327,7 @@ class VideoGenReq(BaseModel):
     denoise: float = 0.85
     diff_diffusion: str = "auto"
     facefix: bool = False
+    color_match: str = "off"  # off | reinhard
     refmods: list[Any] = []
     shots: list[dict[str, Any]] = []
     shots_follow_first: bool = True
@@ -8481,12 +8525,344 @@ class StorageDedupReq(BaseModel):
     dry_run: bool = False
 
 
+_HW_LOCK = threading.Lock()
+_CPU_LAST: dict[str, tuple[int, int, int]] = {}
+_GPU_LIVE_CACHE: dict[int, tuple[float, dict[str, Any]]] = {}
+_LAST_RUN: dict[str, Any] = {}
+
+
+def _cpu_percent() -> float:
+    """Samples host CPU utilization via psutil or Windows GetSystemTimes delta."""
+    try:
+        import psutil  # type: ignore
+        return round(float(psutil.cpu_percent(interval=None)), 1)
+    except Exception:
+        pass
+    if os.name != "nt":
+        return 0.0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _FILETIME(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+        idle, kern, user = _FILETIME(), _FILETIME(), _FILETIME()
+        if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+            i = (idle.dwHighDateTime << 32) | idle.dwLowDateTime
+            k = (kern.dwHighDateTime << 32) | kern.dwLowDateTime
+            u = (user.dwHighDateTime << 32) | user.dwLowDateTime
+            with _HW_LOCK:
+                prev = _CPU_LAST.get("v")
+                _CPU_LAST["v"] = (i, k, u)
+            if prev:
+                total = (k - prev[1]) + (u - prev[2])
+                if total > 0:
+                    return round(max(0.0, min(100.0, (total - (i - prev[0])) * 100.0 / total)), 1)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _gpu_live(device: int = 0) -> dict[str, Any]:
+    """Queries live GPU utilization/VRAM/temperature with a 1-second per-device cache."""
+    dev = max(0, int(device or 0))
+    now = time.monotonic()
+    with _HW_LOCK:
+        cached = _GPU_LIVE_CACHE.get(dev)
+        if cached and (now - cached[0]) < 1.0:
+            return dict(cached[1])
+    out: dict[str, Any] = {
+        "ok": False,
+        "device": dev,
+        "util": None,
+        "mem_used_gb": None,
+        "mem_total_gb": None,
+        "temp": None,
+        "power": None,
+        "power_limit": None,
+    }
+    smi = _find_nvidia_smi()
+    if smi:
+        try:
+            proc = subprocess.run(
+                [
+                    smi,
+                    "-i",
+                    str(dev),
+                    "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=4,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            lines = (proc.stdout or "").strip().splitlines()
+            parts = [x.strip() for x in lines[0].split(",")] if lines else []
+            if len(parts) >= 4:
+                def _num(v: str) -> float | None:
+                    try:
+                        val = float(v)
+                        return round(val, 1) if math.isfinite(val) else None
+                    except Exception:
+                        return None
+
+                u_mib = _num(parts[1])
+                t_mib = _num(parts[2])
+                out.update({
+                    "ok": True,
+                    "util": _num(parts[0]),
+                    "mem_used_gb": round(u_mib / 1024.0, 2) if u_mib is not None else None,
+                    "mem_total_gb": round(t_mib / 1024.0, 1) if t_mib is not None else None,
+                    "temp": _num(parts[3]),
+                    "power": _num(parts[4]) if len(parts) > 4 else None,
+                    "power_limit": _num(parts[5]) if len(parts) > 5 else None,
+                })
+        except Exception:
+            pass
+    with _HW_LOCK:
+        _GPU_LIVE_CACHE[dev] = (now, dict(out))
+    return out
+
+
+def _record_last_run(
+    kind: str,
+    *,
+    checkpoint: str = "",
+    lora: str = "",
+    size: str = "",
+    frames: int = 0,
+    duration: float = 0.0,
+    quant: str = "",
+    shots: int = 1,
+    name: str = "",
+) -> None:
+    rec = {
+        "kind": kind,
+        "checkpoint": Path(checkpoint).stem if checkpoint else "",
+        "lora": Path(lora).stem if lora and lora not in ("auto", "none") else "",
+        "size": size,
+        "frames": int(frames or 0),
+        "duration": round(float(duration or 0.0), 1),
+        "quant": quant,
+        "shots": max(1, int(shots or 1)),
+        "name": name,
+        "at": datetime.datetime.now().strftime("%H:%M:%S"),
+    }
+    with _HW_LOCK:
+        _LAST_RUN.clear()
+        _LAST_RUN.update(rec)
+
+
+def _load_last_run_from_meta() -> dict[str, Any]:
+    newest_t = 0.0
+    newest_p: Path | None = None
+    for sub in ("swaps", "videos", "images", "upscales"):
+        sub_dir = OUTPUT_DIR / sub
+        if not sub_dir.is_dir():
+            continue
+        for mp in sub_dir.glob("*.meta.json"):
+            try:
+                mt = float(mp.stat().st_mtime)
+                if mt > newest_t:
+                    newest_t = mt
+                    newest_p = mp
+            except OSError:
+                continue
+    if newest_p is None:
+        return {}
+    try:
+        obj = json.loads(_read_text_with_fallback(newest_p))
+    except Exception:
+        return {}
+    if not isinstance(obj, dict):
+        return {}
+    dur = float(obj.get("duration") or obj.get("seconds") or 0.0)
+    frames = int(obj.get("frames") or (round(dur * 24) if dur > 0 else 0))
+    return {
+        "kind": str(obj.get("kind") or ""),
+        "checkpoint": Path(str(obj.get("checkpoint") or "")).stem if obj.get("checkpoint") else "",
+        "lora": Path(str(obj.get("lora") or "")).stem if obj.get("lora") not in (None, "", "auto", "none") else "",
+        "size": str(obj.get("size") or ""),
+        "frames": frames,
+        "duration": round(dur, 1),
+        "shots": max(1, int(obj.get("shots_count") or 1)),
+        "name": newest_p.stem.replace(".meta", ""),
+        "at": str(obj.get("created_at") or "")[-8:],
+    }
+
+
+def _run_fingerprint(cfg: dict[str, Any]) -> dict[str, Any]:
+    with _HW_LOCK:
+        if not _LAST_RUN:
+            loaded = _load_last_run_from_meta()
+            if loaded:
+                _LAST_RUN.update(loaded)
+        info = dict(_LAST_RUN)
+    with _DOCTOR_CACHE_LOCK:
+        doc_ver = str((_DOCTOR_CACHE.get("data") or {}).get("tela_version") or "").strip()
+    bits: list[str] = []
+    if doc_ver:
+        bits.append(f"tela {doc_ver}")
+    tq = str(cfg.get("text_quant") or "").upper()
+    if tq and tq != "AUTO":
+        bits.append(f"text={tq}")
+    if info.get("lora"):
+        bits.append(str(info["lora"])[:18])
+    if info.get("size"):
+        bits.append(str(info["size"]))
+    if info.get("frames"):
+        bits.append(f"{info['frames']}帧")
+    shots_n = int(info.get("shots") or 1)
+    if shots_n > 1:
+        bits.append(f"{shots_n}镜")
+    detail = " · ".join(x for x in (info.get("checkpoint"), info.get("name"), info.get("at")) if x)
+    return {
+        "text": " · ".join(bits) if bits else "就绪",
+        "detail": detail,
+        "has_run": bool(info),
+    }
+
+
 # ==============================================================================
-# Core Routes: Status, Tasks, Logs, Recipes, Settings
+# Core Routes: Status, Hardware Telemetry, Tasks, Logs, Recipes, Settings
 # ==============================================================================
 @app.get("/", response_class=HTMLResponse)
 def index_page() -> FileResponse:
     return FileResponse(STUDIO_DIR / "static" / "index.html")
+
+
+@app.get("/api/hw")
+def api_hw() -> dict[str, Any]:
+    """Lightweight 3-second telemetry endpoint for the top hardware & run-fingerprint strip."""
+    cfg = load_config()
+    dev = get_active_gpu_device(cfg)
+    gpu = _gpu_live(device=dev)
+    cpu_pct = _cpu_percent()
+    mem = get_host_memory_info()
+    ram_tot = float(mem.get("ram_total_gb") or 0.0)
+    ram_avail = float(mem.get("ram_avail_gb") or 0.0)
+    ram_used = round(max(0.0, ram_tot - ram_avail), 1)
+    ram_pct = round(ram_used * 100.0 / ram_tot, 1) if ram_tot > 0 else 0.0
+    return {
+        "ok": True,
+        "gpu": gpu,
+        "cpu": {"pct": cpu_pct},
+        "ram": {"used_gb": ram_used, "total_gb": ram_tot, "pct": ram_pct},
+        "task": {
+            "running": bool(TASKS.running),
+            "title": TASKS.title or "",
+            "progress": TASKS.progress_text or "",
+        },
+        "run": _run_fingerprint(cfg),
+    }
+
+
+def detect_shot_cuts(video_path: Path, ffmpeg: str, threshold: float = 0.30) -> list[float]:
+    """Detects hard scene cuts using FFmpeg scene-change filter; avoids flash false positives."""
+    if not ffmpeg or not video_path.is_file():
+        return []
+    th = max(0.05, min(0.95, float(threshold or 0.30)))
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-nostats",
+                "-i",
+                str(video_path),
+                "-vf",
+                f"select='gt(scene,{th:g})',showinfo",
+                "-an",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        txt = (proc.stderr or "") + "\n" + (proc.stdout or "")
+    except Exception:
+        return []
+    hits = [float(m.group(1)) for m in re.finditer(r"pts_time:\s*([0-9.]+)", txt)]
+    cuts: list[float] = []
+    for t in sorted(hits):
+        if t <= 0.05:
+            continue
+        if not cuts or (t - cuts[-1]) > 0.30:
+            cuts.append(round(t, 3))
+    return cuts
+
+
+def plan_shot_segments(duration: float, cuts: list[float], fps: float = 24.0) -> list[dict[str, Any]]:
+    """Splits a video duration along cut points, merges <22f tails, and snaps each shot to 17k+5."""
+    dur = float(duration or 0.0)
+    if dur <= 0:
+        return []
+    fps_val = float(fps or 24.0)
+    bounds = sorted({0.0, *[c for c in cuts if 0.05 < float(c) < dur - 0.05], dur})
+    merged: list[list[float]] = [[bounds[i], bounds[i + 1]] for i in range(len(bounds) - 1)]
+    changed = True
+    while changed and len(merged) > 1:
+        changed = False
+        for idx in range(len(merged) - 1, -1, -1):
+            span = merged[idx][1] - merged[idx][0]
+            if int(round(span * fps_val)) >= 22:
+                continue
+            if idx > 0:
+                merged[idx - 1][1] = merged[idx][1]
+            else:
+                merged[idx + 1][0] = merged[idx][0]
+            merged.pop(idx)
+            changed = True
+            break
+
+    out: list[dict[str, Any]] = []
+    for idx, (st_s, en_s) in enumerate(merged, 1):
+        avail_f = max(5, int(round((en_s - st_s) * fps_val)))
+        floor_f = 17 * max(1, (avail_f - 5) // 17) + 5 if avail_f > 5 else 5
+        ceil_f = 17 * max(1, -(-(avail_f - 5) // 17)) + 5
+        target_f = floor_f if abs(floor_f - avail_f) <= abs(ceil_f - avail_f) else ceil_f
+        out.append({
+            "index": idx,
+            "start_sec": round(st_s, 2),
+            "end_sec": round(en_s, 2),
+            "duration": round(en_s - st_s, 2),
+            "target_frames": int(target_f),
+            "avail_frames": int(avail_f),
+        })
+    return out
+
+
+@app.post("/api/video/detect-cuts")
+def api_video_detect_cuts(req: DetectCutsReq) -> dict[str, Any]:
+    if not req.video_path.strip():
+        raise HTTPException(status_code=400, detail="请先上传或选择视频文件")
+    vpath = _ensure_upload_path(req.video_path)
+    ffmpeg = find_tool("ffmpeg")
+    if not ffmpeg:
+        raise HTTPException(status_code=400, detail="识别视频切镜需要 FFmpeg，请先在『模型管家』配置完整版 FFmpeg。")
+    meta = probe_media_file(vpath)
+    dur = float(meta.get("duration") or 0.0)
+    fps = float(meta.get("fps") or 24.0) or 24.0
+    if dur <= 0:
+        raise HTTPException(status_code=400, detail="无法读取视频时长，请检查视频文件完整性。")
+    cuts = detect_shot_cuts(vpath, ffmpeg, threshold=req.threshold)
+    segments = plan_shot_segments(dur, cuts, fps=fps)
+    return {
+        "ok": True,
+        "duration": round(dur, 2),
+        "fps": round(fps, 2),
+        "cuts": cuts,
+        "segments": segments,
+    }
 
 
 @app.get("/api/status")
@@ -10934,34 +11310,502 @@ def _image_to_data_uri(img_path: Path, max_side: int = 1024) -> str:
     return f"data:{mime};base64," + base64.b64encode(img_path.read_bytes()).decode("ascii")
 
 
+_FRAME_LABEL_FONTS = (
+    "C:/Windows/Fonts/consola.ttf",
+    "C:/Windows/Fonts/arial.ttf",
+    "C:/Windows/Fonts/msyh.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+)
+
+
+def _frame_label_font() -> str:
+    for p in _FRAME_LABEL_FONTS:
+        if Path(p).is_file():
+            return p.replace("\\", "/").replace(":", "\\:")
+    return ""
+
+
+def _shot_frame_stamps(duration: float) -> list[float]:
+    """Samples adaptive time-ordered frame stamps across a guide clip (1 / 6 / 9 / 12 frames)."""
+    dur = float(duration or 0.0)
+    if dur <= 1.5:
+        return [0.0]
+    n = 6 if dur <= 5.0 else (9 if dur <= 15.0 else 12)
+    return [max(0.0, dur * (0.02 + 0.96 * i / max(1, n - 1))) for i in range(n)]
+
+
 def _video_frames_to_data_uri(video_path: Path) -> str:
+    """Renders a time-ordered contact-sheet grid from source video with optional timestamp labels."""
     ffmpeg = find_tool("ffmpeg")
     if not ffmpeg:
         raise HTTPException(status_code=400, detail="抽取视频画面需要 FFmpeg，请先在顶部『模型管家』一键配置。")
     meta = probe_media_file(video_path)
     width, height = int(meta.get("width") or 0), int(meta.get("height") or 0)
-    cell_w, cell_h = (288, 512) if height > width else (512, 288)
+    portrait = height > width
     full_dur = float(meta.get("duration") or 0.0)
-    stamps = [max(0.0, full_dur * r) for r in (0.2, 0.5, 0.8)] if full_dur > 1.5 else [0.0]
+    stamps = _shot_frame_stamps(full_dur)
+    n = len(stamps)
+    cols = 3 if n <= 9 else 4
+    rows = (n + cols - 1) // cols
+    if portrait:
+        cell_w, cell_h = (288, 512) if cols == 3 else (216, 384)
+    else:
+        cell_w, cell_h = (448, 252) if cols == 3 else (336, 189)
+    bar, head = 24, 42
+    fs = 14 if cell_w >= 288 else 11
     inputs: list[str] = []
     for ts in stamps:
         inputs += ["-ss", f"{ts:.2f}", "-i", str(video_path)]
-    fit = f"scale={cell_w}:{cell_h}:force_original_aspect_ratio=decrease,pad={cell_w}:{cell_h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-    graph = "".join(f"[{i}:v]{fit}[f{i}];" for i in range(len(stamps)))
-    graph += "".join(f"[f{i}]" for i in range(len(stamps))) + f"hstack=inputs={len(stamps)}"
+    fit = (
+        f"scale={cell_w}:{cell_h}:force_original_aspect_ratio=decrease,"
+        f"pad={cell_w}:{cell_h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+    font = _frame_label_font()
+
+    def _build_graph(with_labels: bool) -> str:
+        parts: list[str] = []
+        for idx, ts in enumerate(stamps):
+            cell = f"[{idx}:v]{fit}"
+            if with_labels and font:
+                cell += (
+                    f",pad={cell_w}:{cell_h + bar}:0:{bar}:color=0x141414"
+                    f",drawtext=fontfile='{font}':text='{idx + 1}/{n} t={ts:.1f}s':x=6:y=5:fontsize={fs}:fontcolor=white"
+                )
+            parts.append(cell + f"[f{idx}];")
+        graph = "".join(parts) + "".join(f"[f{idx}]" for idx in range(n))
+        cell_h_eff = cell_h + (bar if (with_labels and font) else 0)
+        if n > 1:
+            layout = "|".join(f"{(i % cols) * cell_w}_{(i // cols) * cell_h_eff}" for i in range(n))
+            graph += f"xstack=inputs={n}:layout={layout}:fill=0x141414"
+        else:
+            graph = graph.rstrip(";")
+        if with_labels and font:
+            total_w = cols * cell_w
+            total_h = rows * cell_h_eff + head
+            graph += (
+                f",pad={total_w}:{total_h}:0:{head}:color=0x0b0b0b,"
+                f"drawtext=fontfile='{font}':text='SAME VIDEO - SAME PERSON - TIME ORDER L->R TOP->DOWN':"
+                f"x=8:y=12:fontsize=12:fontcolor=0x9fe8ff"
+            )
+        return graph
+
     tmp_jpg = OUTPUT_DIR / "cache" / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
     try:
-        proc = subprocess.run(
-            [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-q:v", "4", "-frames:v", "1", str(tmp_jpg)],
-            capture_output=True,
-            timeout=30,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        if proc.returncode != 0 or not tmp_jpg.is_file() or tmp_jpg.stat().st_size == 0:
-            raise HTTPException(status_code=500, detail="从原视频抽取画面失败，请确认视频文件完整。")
-        return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
+        proc = None
+        for attempt in (("labels", "plain") if font else ("plain",)):
+            graph = _build_graph(attempt == "labels")
+            proc = subprocess.run(
+                [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-q:v", "2", "-frames:v", "1", str(tmp_jpg)],
+                capture_output=True,
+                timeout=45,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            if proc.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
+                return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
+        raise HTTPException(status_code=500, detail="从原视频抽取画面失败，请确认视频文件完整。")
     finally:
         tmp_jpg.unlink(missing_ok=True)
+
+
+_LINT_NEG_RE = re.compile(
+    r"(?<![\w-])(never|not|no|without|cannot|can't|don't|do not|avoid|must not|"
+    r"不要|不许|禁止|不能|不得|切勿|千万别)(?![\w-])",
+    re.I,
+)
+_LINT_APPEAR_RE = re.compile(
+    r"(face|hair|hairstyle|skin|complexion|garment|garments|clothing|outfit|costume|dress|robe|"
+    r"accessories|accessory|blouse|skirt|apron|sleeve|collar|necklace|shoe|shoes)",
+    re.I,
+)
+_LINT_SECTION_RE = re.compile(
+    r"(subject_definitions|summary|retention_analysis|detailed_description|integrated_multimodal_description|"
+    r"overall_soundscape|non_diegetic_music)\s*[:：]",
+    re.I,
+)
+_LINT_ANCHOR_RE = re.compile(
+    r"(?i)(appearance\s+is\s+decided\s+by\s+<picture\s*\d+>\s*alone[:：]?[^.]*\.?|"
+    r"face,\s*hair,\s*skin,\s*body\s+proportions[^.]*\.?|"
+    r"rebuilt\s+from\s+<picture\s*\d+>[^.]*\.?)"
+)
+_PERF_LEAK_RE = re.compile(
+    r"\b(?:mannequin|dummy|white model|gray model|grey model|original performer|source actor|"
+    r"白模|灰模|假人|木偶|原演员)\b",
+    re.I,
+)
+
+
+def _scrub_performer(text: str) -> str:
+    """Removes leaked source-performer/mannequin sentences from candidate descriptions."""
+    if not text or not text.strip():
+        return ""
+    parts = re.split(r"(?<=[.!?。！？])\s+", text.strip())
+    kept = [s.strip() for s in parts if s.strip() and not _PERF_LEAK_RE.search(s)]
+    return " ".join(kept).strip()
+
+
+def _inline_phrase(text: str) -> str:
+    s = re.sub(r"\s+", " ", (text or "").strip()).rstrip(".,;:")
+    return (s[0].lower() + s[1:]) if len(s) > 1 and s[0].isupper() and not s[:2].isupper() else s
+
+
+def _strip_lint_anchor(s: str) -> str:
+    return _LINT_ANCHOR_RE.sub(" ", s or "")
+
+
+def _lint_prompt_density(
+    text: str,
+    *,
+    cfg: float = 1.0,
+    is_viggle_edit: bool = False,
+) -> list[str]:
+    """Non-blocking slot-density check respecting CFG<=1 positivity and Viggle edit exclusion."""
+    body = (text or "").strip()
+    if not body:
+        return []
+    warns: list[str] = []
+    if float(cfg or 1.0) <= 1.0:
+        scan = body
+        for safe in ("without any rewrite", "without modifying", "are not retained", "is not retained", "remain intact", "no rewrite"):
+            scan = re.sub(re.escape(safe), " ", scan, flags=re.I)
+        negs = [m.group(1) for m in _LINT_NEG_RE.finditer(scan) if m.group(1).strip().upper() not in ("N/A", "NA")]
+        if negs:
+            uniq = sorted({n.lower() for n in negs})
+            warns.append(
+                f"提示词密度体检：检测到 {len(negs)} 处否定表述（{'、'.join(uniq[:5])}）。在 CFG≤1 时引擎易将否定词反向执行，建议改用正向限定（如 only / exactly as in <Picture N>）。"
+            )
+    if is_viggle_edit:
+        return warns
+
+    dd = ""
+    m = re.search(r"(?:detailed_description|integrated_multimodal_description)\s*[:：]", body, re.I)
+    if m:
+        tail = body[m.end():]
+        m2 = re.search(r"\n\s*(?:overall_soundscape|non_diegetic_music)\s*[:：]", tail, re.I)
+        dd = tail[:m2.start()] if m2 else tail
+    per_shot = 0
+    for line in dd.splitlines():
+        if re.match(r"\s*\[?\s*Shot\s*\d+\]?", line, re.I) and _LINT_APPEAR_RE.search(_strip_lint_anchor(line)):
+            per_shot += 1
+    if per_shot >= 2:
+        warns.append(
+            f"提示词密度体检：{per_shot} 个分镜段重复描写脸型/服装外观，易引发人物稀释；外观只写在 subject_definitions 一处即可。"
+        )
+    marks = list(_LINT_SECTION_RE.finditer(body))
+    appear_segs = 0
+    for idx, mk in enumerate(marks):
+        end = marks[idx + 1].start() if idx + 1 < len(marks) else len(body)
+        if _LINT_APPEAR_RE.search(_strip_lint_anchor(body[mk.end():end])):
+            appear_segs += 1
+    if appear_segs >= 4:
+        warns.append(
+            f"提示词密度体检：外观描写分散在 {appear_segs} 个区块，长镜头后半段易丢失服装细节，建议集中到 subject_definitions。"
+        )
+    return warns
+
+
+def _split_watch_meta(raw: str) -> tuple[dict[str, Any], str]:
+    text = (raw or "").strip()
+    meta: dict[str, Any] = {}
+    lines = text.splitlines()
+    if lines:
+        first = lines[0].strip()
+        m = re.match(r"^(?:META\s*[:：]?\s*)(\{.*\})\s*$", first, re.I)
+        if m:
+            try:
+                parsed = json.loads(m.group(1))
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except Exception:
+                pass
+            text = "\n".join(lines[1:]).strip()
+    return meta, text
+
+
+def _looks_turnaround(img_path: Path) -> bool:
+    try:
+        from PIL import Image
+        with Image.open(img_path) as im:
+            w, h = im.size
+        return w > 0 and h > 0 and (w / h) >= 2.2
+    except Exception:
+        return False
+
+
+def _six_analysis_json(raw: str) -> dict[str, Any] | None:
+    cleaned = _clean_model_output(raw)
+    _, rest = _split_watch_meta(cleaned)
+    cand = rest or cleaned
+    try:
+        obj = json.loads(cand)
+        if isinstance(obj, dict) and ("shots" in obj or "cast" in obj or "scene" in obj):
+            return obj
+    except Exception:
+        pass
+    m = re.search(r"\{[\s\S]*\}", cand)
+    if m:
+        try:
+            obj = json.loads(m.group(0))
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    return None
+
+
+def _parse_six_analysis_text(raw: str) -> dict[str, Any]:
+    an: dict[str, Any] = {"cast": [], "shots": []}
+    for line in _clean_model_output(raw).splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if re.match(r"^style\s*:", s, re.I):
+            an["style"] = re.split(r":", s, 1)[1].strip()
+        elif re.match(r"^scene\s*:", s, re.I):
+            an["scene"] = re.split(r":", s, 1)[1].strip()
+        elif re.match(r"^soundscape\s*:", s, re.I):
+            an["soundscape"] = re.split(r":", s, 1)[1].strip()
+        elif re.match(r"^music\s*:", s, re.I):
+            an["music"] = re.split(r":", s, 1)[1].strip()
+        elif m := re.match(r"^cast\s*(\d+)\s*:\s*(.+)$", s, re.I):
+            an["cast"].append({"pic": int(m.group(1)), "desc": m.group(2).strip()})
+        elif m := re.match(r"^shot\s*\d+\s*:\s*(.+)$", s, re.I):
+            an["shots"].append({"action": m.group(1).strip()})
+    return an
+
+
+def _compose_six_section(
+    an: dict[str, Any],
+    pic_count: int,
+    *,
+    keep_bg: bool = True,
+    keep_audio: bool = True,
+    char_type: str = "realistic",
+    is_turnaround: bool = False,
+) -> str:
+    """Programmatically assembles an official 6-section Ref2VA swap prompt from structured analysis."""
+    desc_by_pic: dict[int, str] = {}
+    for item in (an.get("cast") or []):
+        if not isinstance(item, dict):
+            continue
+        try:
+            idx = int(item.get("pic"))
+        except Exception:
+            continue
+        d = _scrub_performer(str(item.get("desc") or "").strip())
+        if d:
+            desc_by_pic[idx] = d if d.endswith(".") else f"{d}."
+    n_cast = max([pic_count] + list(desc_by_pic.keys()))
+    subs = [f"<Subject {i}>" for i in range(1, n_cast + 1)]
+
+    style = _inline_phrase(_scrub_performer(str(an.get("style") or ""))) or "the same visual style as <Video 1>"
+    scene = _inline_phrase(str(an.get("scene") or ""))
+    soundscape = _scrub_performer(_inline_phrase(str(an.get("soundscape") or "")))
+    music_raw = re.sub(r"\s+", " ", str(an.get("music") or "").strip())
+    music = "N/A" if (not music_raw or re.match(r"^n\s*/?\s*a\b", music_raw, re.I)) else _inline_phrase(music_raw)
+
+    prop_note = (
+        " Preserve original compact 3D cartoon head-to-body proportions."
+        if char_type == "cartoon_3d"
+        else (" Keep authentic anime styling and proportions." if char_type == "anime" else "")
+    )
+    turn_note = " Render only ONE unified character from the multi-view sheet." if is_turnaround else ""
+    env_phrase = "scene, background, lighting, props, framing, lens and camera movement" if keep_bg else "framing, lens, camera movement and motion timing"
+
+    out: list[str] = ["subject_definitions:"]
+    for i in range(1, n_cast + 1):
+        desc = desc_by_pic.get(i) or f"the character shown in <Picture {i}>."
+        out.append(
+            f"<Subject {i}> is the character from <Picture {i}>. {desc} "
+            f"Appearance is decided by <Picture {i}> alone: face, hair, skin, body proportions, garments and accessories "
+            f"are rebuilt exclusively from <Picture {i}> across every frame.{prop_note}{turn_note}"
+        )
+    out.append(
+        "<Video 1> is the source reference video supplying motion and camera trajectory, in which performers are replaced by "
+        + ", ".join(subs)
+        + " matching each corresponding reference image."
+    )
+    if keep_audio:
+        out.append("<Audio 1> is the original audio track of <Video 1> reused continuously.")
+
+    out += [
+        "",
+        "summary:",
+        f"[video editing + reference generation{' + audio reuse' if keep_audio else ''}] "
+        f"The target video is an edited version of <Video 1>. Replace the source performer(s) with {', '.join(subs)} "
+        f"from frame 1 through the final frame; the {env_phrase} follow <Video 1>.",
+        "",
+        "retention_analysis:",
+    ]
+    for i in range(1, n_cast + 1):
+        out.append(
+            f"<Subject {i}> (every shot): fully_preserved - the face, hair, skin, body proportions, outfit and accessories from <Picture {i}>."
+        )
+    out.append(
+        f"<Video 1> ({env_phrase}): {'fully_preserved' if keep_bg else 'weak_reference'} - layout, timing and motion trajectory follow <Video 1>."
+    )
+    if keep_audio:
+        out.append("<Audio 1>: fully_copy - the original synchronized audio of <Video 1> is preserved intact.")
+
+    out += ["", "detailed_description:"]
+    stage_txt = (
+        f"the setting follows {scene}"
+        if (keep_bg and scene)
+        else ("the setting matches <Video 1>" if keep_bg else "the motion staging follows <Video 1>")
+    )
+    out.append(
+        f"The target video features {style}. {', '.join(subs)} appear from the opening frame onwards, "
+        f"consistent in wide shots and close-ups alike; {stage_txt}."
+    )
+    shots = [s for s in (an.get("shots") or []) if isinstance(s, dict)][:4]
+    if not shots:
+        shots = [{"framing": "The same framing as <Video 1>", "camera": "matching camera movement", "action": "performing the action sequence from <Video 1>", "sound": ""}]
+    for idx, sh in enumerate(shots, 1):
+        segs = [
+            str(sh.get("framing") or "").strip(),
+            str(sh.get("camera") or "").strip(),
+            _scrub_performer(str(sh.get("action") or "").strip()),
+        ]
+        body = ". ".join(x.rstrip(".") for x in segs if x) or "The performance follows <Video 1>"
+        snd = str(sh.get("sound") or "").strip()
+        out.append(f"[Shot {idx}] {body}." + (f" {snd}" if snd else ""))
+    if keep_audio:
+        out.append("The synchronized original audio of <Audio 1> continues uninterrupted.")
+
+    out += [
+        "",
+        "overall_soundscape:",
+        soundscape or ("The original audio of <Audio 1> and natural room ambience match <Video 1>." if keep_audio else "Natural physical motion sounds and ambient atmosphere."),
+        "",
+        "non_diegetic_music:",
+        music,
+    ]
+    return "\n".join(out).strip()
+
+
+@app.post("/api/swap/watch-prompt")
+def api_swap_watch_prompt(req: SwapWatchReq) -> dict[str, Any]:
+    """One-click analyze-then-assemble swap prompt generator from reference images + video grid."""
+    if (req.swap_engine or "").strip().lower() == "viggle_edit":
+        raise HTTPException(status_code=400, detail="Viggle 视频编辑模式不使用人物替换看片写词，请改用『AI 写词 / 扩写』。")
+    cfg = load_config()
+    if not _llm_configured(cfg):
+        raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写支持看图的模型。")
+    if not req.role_image.strip():
+        raise HTTPException(status_code=400, detail="请先上传目标人物参考图。")
+    if not req.guide_video.strip():
+        raise HTTPException(status_code=400, detail="请先上传原动作视频，看片写词需要视频画面。")
+    model_name = (cfg.get("llm_model") or "").strip()
+    if not model_name:
+        raise HTTPException(status_code=400, detail="请先在『设置』填写支持看图的模型名称。")
+
+    role_path = _ensure_upload_path(req.role_image)
+    vid_path = _ensure_upload_path(req.guide_video)
+    extra_paths = [_ensure_upload_path(x) for x in req.extra_images[:6] if str(x).strip()]
+    pic_count = 1 + len(extra_paths)
+
+    content: list[dict[str, Any]] = [
+        {"type": "text", "text": "<Picture 1> (New replacement character reference):"},
+        {"type": "image_url", "image_url": {"url": _image_to_data_uri(role_path, max_side=640)}},
+    ]
+    for i, ep in enumerate(extra_paths, 2):
+        content.append({"type": "text", "text": f"<Picture {i}> (Supplementary character/outfit reference):"})
+        content.append({"type": "image_url", "image_url": {"url": _image_to_data_uri(ep, max_side=640)}})
+    content.append({"type": "text", "text": "<Video 1> sampled frame grid (chronological L->R top->bottom):"})
+    content.append({"type": "image_url", "image_url": {"url": _video_frames_to_data_uri(vid_path)}})
+    if (req.notes or "").strip():
+        content.append({"type": "text", "text": f"Additional user notes: {req.notes.strip()}"})
+
+    style_mode = (req.prompt_style or "h3_6section").strip().lower()
+    if style_mode == "h3_6section":
+        sys_prompt = (
+            "You analyze character-swap assets for MiniMax-H3 Ref2VA and return STRICT JSON only (no markdown fences).\n"
+            f"Images supplied: <Picture 1..{pic_count}> = replacement character(s); last image = <Video 1> sampled frame grid.\n"
+            "CRITICAL: Describe character appearance ONLY from <Picture N>, and NEVER describe the original source performer's appearance or clothing inside scene/shots.\n"
+            "Use positive wording only (avoid 'never/not/no/without').\n"
+            'Return JSON with keys:\n'
+            '- "char_type": "realistic" | "cartoon_3d" | "anime"\n'
+            '- "is_turnaround": boolean (true only if <Picture 1> is a multi-view turnaround sheet)\n'
+            '- "target_desc": short phrase identifying who to replace in multi-person shots, or "" for solo shots\n'
+            '- "style": concise visual look phrase (e.g. "live-action photorealistic footage")\n'
+            '- "scene": setting and lighting description of <Video 1>\n'
+            '- "cast": [{"pic": 1, "desc": "25-40 word English description of visible face, hair, outfit and accessories in <Picture 1>"}]\n'
+            '- "shots": [{"framing": "...", "camera": "...", "action": "motion and timing in <Video 1> without naming original performer traits", "sound": "..."}]\n'
+            '- "soundscape": concise ambient sound description\n'
+            '- "music": "N/A"'
+        )
+    else:
+        multi_rule = (
+            f"You have <Picture 1..{pic_count}>."
+            if pic_count > 1
+            else "CRITICAL: Only ONE reference image <Picture 1> exists; describe only <Subject 1> / <Picture 1> and use ZERO <Picture 2> tags."
+        )
+        sys_prompt = (
+            "Write a concise single-paragraph English prompt for MiniMax-H3 character swap. Use positive wording only.\n"
+            + multi_rule
+            + "\nOutput line 1 strictly as: META "
+            + '{"char_type":"realistic|cartoon_3d|anime","is_turnaround":false,"target_desc":""}\n'
+            + "Then blank line and ONE concise prompt starting with 'Replace ... in <Video 1> with the character from <Picture 1>, ...', "
+            + "describing <Picture 1>'s visible outfit/hair and <Video 1>'s motion/setting without describing the source actor's clothes."
+        )
+
+    try:
+        resp = _post_chat_completion(
+            _llm_chat_url(cfg["llm_api_base"]),
+            headers=_llm_headers(cfg.get("llm_api_key", "")),
+            payload={
+                "model": model_name,
+                "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
+                "temperature": 0.25,
+                "max_tokens": 3000,
+            },
+            timeout=90,
+        )
+    except requests.exceptions.Timeout as exc:
+        raise HTTPException(status_code=504, detail="看片写词超时（90秒），请重试。") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}") from exc
+    if not resp.ok:
+        raise _vision_error(resp, model_name)
+
+    raw_out = _clean_model_output(_extract_llm_content(resp.json()))
+    if not raw_out:
+        raise HTTPException(status_code=502, detail="视觉模型返回了空内容，请重试。")
+
+    meta_out: dict[str, Any] = {"char_type": "realistic", "is_turnaround": _looks_turnaround(role_path), "target_desc": ""}
+    if style_mode == "h3_6section":
+        an = _six_analysis_json(raw_out) or _parse_six_analysis_text(raw_out)
+        if an.get("char_type") in ("realistic", "cartoon_3d", "anime"):
+            meta_out["char_type"] = an["char_type"]
+        if isinstance(an.get("is_turnaround"), bool):
+            meta_out["is_turnaround"] = an["is_turnaround"] or meta_out["is_turnaround"]
+        if isinstance(an.get("target_desc"), str):
+            meta_out["target_desc"] = re.sub(r"^(the|a|an)\s+", "", an["target_desc"].strip(), flags=re.I)
+        final_prompt = _compose_six_section(
+            an,
+            pic_count,
+            keep_bg=bool(req.keep_bg),
+            keep_audio=bool(req.keep_audio),
+            char_type=meta_out["char_type"],
+            is_turnaround=bool(meta_out["is_turnaround"]),
+        )
+    else:
+        parsed_meta, clean_body = _split_watch_meta(raw_out)
+        if parsed_meta.get("char_type") in ("realistic", "cartoon_3d", "anime"):
+            meta_out["char_type"] = parsed_meta["char_type"]
+        if isinstance(parsed_meta.get("is_turnaround"), bool):
+            meta_out["is_turnaround"] = parsed_meta["is_turnaround"] or meta_out["is_turnaround"]
+        if isinstance(parsed_meta.get("target_desc"), str):
+            meta_out["target_desc"] = re.sub(r"^(the|a|an)\s+", "", parsed_meta["target_desc"].strip(), flags=re.I)
+        final_prompt = clean_body
+
+    lint_warnings = _lint_prompt_density(final_prompt, cfg=1.0, is_viggle_edit=False)
+    return {
+        "ok": True,
+        "prompt": final_prompt,
+        "meta": meta_out,
+        "lint_warnings": lint_warnings,
+        "model": model_name,
+    }
 
 
 _VISION_MODEL_HINT = "请到右上角『设置』换成支持看图的模型（如 qwen-vl-max、glm-4.5v、gpt-4o-mini）。"
@@ -11883,9 +12727,8 @@ def _build_swap_prompt(
     if not has_desc:
         return (
             f"Replace {target_short} in <Video 1> with the character shown in <Picture 1>{turnaround_note}{extra_clause} "
-            f"keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame "
-            f"(never reverting to the original subject or a generic figure), repeating the same actions and timing, "
-            f"keeping the {others} from <Video 1>."
+            f"strictly keeping the exact face, hairstyle, skin tone, and clothing from <Picture 1> consistent in every frame, "
+            f"repeating the same actions and timing, and keeping the {others} from <Video 1>."
         )
 
     return (
@@ -11978,6 +12821,63 @@ def _refresh_doc_if_queued_stale(cfg: dict[str, Any], doc: dict[str, Any]) -> di
     return doc
 
 
+def _color_match_image(out_path: Path, src_path: Path, mode: str) -> bool:
+    """Matches output RGB per-channel mean/std to the reference source image (Reinhard statistical transfer)."""
+    if (mode or "off").strip().lower() not in ("reinhard", "mean"):
+        return False
+    if not out_path.is_file() or not src_path.is_file():
+        return False
+    try:
+        from PIL import Image, ImageStat
+
+        resampling = getattr(Image, "Resampling", Image).LANCZOS
+        with Image.open(out_path) as im:
+            has_alpha = im.mode == "RGBA"
+            alpha = im.getchannel("A") if has_alpha else None
+            out_rgb = im.convert("RGB")
+            out_w, out_h = out_rgb.size
+        with Image.open(src_path) as sm:
+            ref_rgb = sm.convert("RGB").resize((out_w, out_h), resampling)
+
+        try:
+            import numpy as np  # type: ignore
+
+            out_np = np.asarray(out_rgb).astype(np.float32)
+            ref_np = np.asarray(ref_rgb).astype(np.float32)
+            for c in range(3):
+                o = out_np[..., c]
+                r = ref_np[..., c]
+                o_std = float(o.std()) + 1e-6
+                r_std = float(r.std()) + 1e-6
+                out_np[..., c] = (o - float(o.mean())) / o_std * r_std + float(r.mean())
+            np.clip(out_np, 0, 255, out=out_np)
+            matched = Image.fromarray(out_np.astype(np.uint8), mode="RGB")
+        except ImportError:
+            o_stat = ImageStat.Stat(out_rgb)
+            r_stat = ImageStat.Stat(ref_rgb)
+            bands = out_rgb.split()
+            out_bands = []
+            for ch_idx, band in enumerate(bands):
+                om, osd = float(o_stat.mean[ch_idx]), max(1e-6, float(o_stat.stddev[ch_idx]))
+                rm, rsd = float(r_stat.mean[ch_idx]), max(1e-6, float(r_stat.stddev[ch_idx]))
+                scale = rsd / osd
+                lut = [max(0, min(255, int(round((v - om) * scale + rm)))) for v in range(256)]
+                out_bands.append(band.point(lut))
+            matched = Image.merge("RGB", out_bands)
+
+        if alpha is not None:
+            matched = matched.convert("RGBA")
+            matched.putalpha(alpha)
+        matched.save(out_path, format="PNG")
+        return True
+    except Exception as exc:  # noqa: BLE001
+        try:
+            TASKS.log(f"色彩还原跳过（{mode}）：{exc}")
+        except Exception:
+            pass
+        return False
+
+
 def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
     doc = _refresh_doc_if_queued_stale(cfg, doc)
     size = resolve_image_size(req.aspect, req.megapixels, req.size)
@@ -12041,6 +12941,12 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"生图失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
+    cm_mode = (getattr(req, "color_match", "off") or "off").strip().lower()
+    if cm_mode in ("reinhard", "mean"):
+        cm_src_raw = (req.canvas_path or "").strip() if ((req.image_submode or "").strip().lower() == "inpaint" and (req.canvas_path or "").strip()) else (refs[0] if refs else "")
+        if cm_src_raw and _color_match_image(out_path, Path(cm_src_raw), cm_mode):
+            TASKS.log(f"已应用源图色彩还原 ({cm_mode})。")
+
     actual_size = _resolve_actual_output_size(
         out_path,
         size,
@@ -12060,10 +12966,12 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         "upscaler_family": str(eff.get("upscaler_family") or ""),
         "aspect": req.aspect,
         "megapixels": req.megapixels,
+        "color_match": cm_mode,
         "seed": req.seed,
         "prompt": req.prompt.strip(),
         "params": req.model_dump(),
     })
+    _record_last_run("image", checkpoint=final_ckpt, lora=final_lora, size=actual_size, quant=str(cfg.get("text_quant") or ""), name=out_path.stem)
     return {
         "kind": "image",
         "path": str(out_path),
@@ -12397,6 +13305,17 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     }
     if meta_extra.get("split_clips"):
         res_vid["split_clips"] = meta_extra["split_clips"]
+    _record_last_run(
+        "video",
+        checkpoint=effective_ckpt,
+        lora=effective_lora,
+        size=actual_size,
+        frames=meta_frames,
+        duration=meta_seconds,
+        quant=str(cfg.get("text_quant") or ""),
+        shots=len(norm_shots) if submode == "shots" else 1,
+        name=out_path.stem,
+    )
     return res_vid
 
 
@@ -12598,6 +13517,16 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         "prompt": final_prompt,
         "params": req.model_dump(),
     })
+    _record_last_run(
+        "swap",
+        checkpoint=final_ckpt,
+        lora=final_lora,
+        size=actual_size,
+        frames=int(round(clip_dur * 24.0)),
+        duration=round(clip_dur, 1),
+        quant=str(cfg.get("text_quant") or ""),
+        name=out_path.stem,
+    )
     return {
         "kind": "swap",
         "path": str(out_path),
@@ -13151,6 +14080,7 @@ def _build_mcp_bridge() -> McpBridge:
             denoise=float(args.get("denoise") if args.get("denoise") is not None else 0.75),
             diff_diffusion=str(args.get("diff_diffusion") or "auto"),
             facefix=bool(args.get("facefix", False)),
+            color_match=str(args.get("color_match") or "off"),
             refmods=list(args.get("refmods") or []),
             gpu_limit=int(args["gpu_limit"]) if args.get("gpu_limit") is not None else None,
             extra_args="",
@@ -13205,6 +14135,7 @@ def _build_mcp_bridge() -> McpBridge:
             denoise=float(args.get("denoise") if args.get("denoise") is not None else 0.85),
             diff_diffusion=str(args.get("diff_diffusion") or "auto"),
             facefix=bool(args.get("facefix", False)),
+            color_match=str(args.get("color_match") or "off"),
             refmods=list(args.get("refmods") or []),
             window_blend=str(args.get("window_blend") or "auto"),
             gpu_limit=int(args["gpu_limit"]) if args.get("gpu_limit") is not None else None,
