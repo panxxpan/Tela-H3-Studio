@@ -98,6 +98,43 @@ class ModelReadinessTests(unittest.TestCase):
                 tela._worker_download_models(["first"], root)
                 self.assertTrue(unrelated.is_file())
 
+    def test_audit_fixes_fp16_vae_image_vae_off_and_extra_loras(self):
+        base_scan = {
+            "available_dit": [{"filename": "dit.safetensors"}],
+            "available_text_encoders": [{"filename": "qwen3vl.safetensors"}],
+            "available_loras": [{"filename": "l1.safetensors"}],
+            "available_image_vaes": [],
+            "catalog": [{"id": "video_vae_fp16", "installed": True}, {"id": "audio_vae_fp32", "installed": True}],
+        }
+        req_vid = tela.VideoGenReq(
+            prompt="hello",
+            extra_loras=[{"file": "missing_extra.safetensors", "strength": 0.7, "mode": "branch"}],
+        )
+        conflicts = []
+        tela._add_model_readiness(conflicts, base_scan, req_vid, "dit.safetensors", "fl2va", "l1.safetensors")
+        self.assertEqual(len(conflicts), 1)
+        msg = conflicts[0]["message"]
+        self.assertNotIn("视频 VAE", msg)
+        self.assertIn("missing_extra.safetensors", msg)
+
+        req_img = tela.ImageGenReq(prompt="hello", image_vae="off")
+        img_conflicts = []
+        img_scan = {
+            "available_dit": [{"filename": "img.safetensors"}],
+            "available_text_encoders": [{"filename": "qwen3vl.safetensors"}],
+            "catalog": [],
+        }
+        tela._add_model_readiness(
+            img_conflicts,
+            img_scan,
+            req_img,
+            "img.safetensors",
+            "image",
+            "none",
+            use_image_vae=True,
+        )
+        self.assertEqual(img_conflicts, [])
+
 
 if __name__ == "__main__":
     unittest.main()

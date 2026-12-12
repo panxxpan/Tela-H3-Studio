@@ -8,6 +8,7 @@ import base64
 from collections import deque
 import ctypes
 import datetime
+import hashlib
 import importlib
 import io
 import json
@@ -427,6 +428,29 @@ def _normalize_ram_budget_mode(raw: Any) -> str:
     return val if val in ("auto", "custom") else "auto"
 
 
+def _normalize_extra_models_dirs(raw_dirs: Any, primary_models_dir: str = "") -> list[str]:
+    """Normalizes configured additional read-only model root paths, deduplicated against primary."""
+    if not isinstance(raw_dirs, list):
+        return []
+    prim_key = _norm_model_dir_key(primary_models_dir) if (primary_models_dir or "").strip() else ""
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_dirs:
+        s = str(item or "").strip().strip('"').strip()
+        if not s:
+            continue
+        p = Path(s)
+        if p.is_dir():
+            p = _resolve_comfy_models_dir(str(p))
+        clean = str(p)
+        k = _norm_model_dir_key(clean)
+        if not k or k == prim_key or k in seen:
+            continue
+        seen.add(k)
+        out.append(clean)
+    return out
+
+
 def load_config() -> dict[str, Any]:
     default_models = os.environ.get("TELA_MODELS") or os.environ.get("H3_MODELS") or ""
     cfg: dict[str, Any] = {
@@ -434,6 +458,7 @@ def load_config() -> dict[str, Any]:
         "user_mode": "",
         "user_ui_mode": "beginner",  # beginner | pro
         "models_dir": default_models,
+        "extra_models_dirs": [],
         "gpu_device": 0,
         "vram_policy": "auto",  # auto | quality | speed | low_vram
         "vram_budget_mode": "recommended",  # recommended | low | high | custom
@@ -479,6 +504,7 @@ def load_config() -> dict[str, Any]:
     cfg["text_int4"] = cfg["text_quant"] == "int4"
     cfg["gpu_limit"] = _normalize_gpu_limit(cfg.get("gpu_limit"))
     cfg["comfyui_fallback"] = bool(cfg.get("comfyui_fallback", True))
+    cfg["extra_models_dirs"] = _normalize_extra_models_dirs(cfg.get("extra_models_dirs"), str(cfg.get("models_dir") or ""))
     cfg["expert_override_default"] = bool(cfg.get("expert_override_default", False))
     port_v = _safe_int(cfg.get("mcp_lan_port"), DEFAULT_MCP_PORT)
     cfg["mcp_lan_port"] = port_v if 1024 <= port_v <= 65535 else DEFAULT_MCP_PORT
@@ -526,24 +552,36 @@ def _norm_model_dir_key(raw: str) -> str:
 
 
 def _fallback_model_roots(cfg: dict[str, Any], doc: dict[str, Any] | None = None) -> list[Path]:
-    """Extracts verified read-only fallback model roots reported by `tela doctor --json`."""
-    if not bool(cfg.get("comfyui_fallback", True)) or not isinstance(doc, dict):
-        return []
+    """Extracts user-configured extra model roots plus verified ComfyUI fallback roots."""
+    if not isinstance(cfg, dict):
+        cfg = {}
     own_dir_key = _norm_model_dir_key(str(cfg.get("models_dir") or ""))
     out: list[Path] = []
-    for item in doc.get("models_roots") or []:
-        if not isinstance(item, dict):
-            continue
-        if not item.get("exists") or str(item.get("source") or "").lower() in ("tela", "explicit"):
-            continue
-        raw_p = str(item.get("path") or "").strip()
-        if raw_p:
-            p = Path(raw_p)
-            if not p.is_dir():
+    seen: set[str] = set()
+
+    def _add_root(raw_p: str) -> None:
+        s = str(raw_p or "").strip()
+        if not s:
+            return
+        p = Path(s)
+        if not p.is_dir():
+            return
+        k = _norm_model_dir_key(s)
+        if not k or (own_dir_key and k == own_dir_key) or k in seen:
+            return
+        seen.add(k)
+        out.append(p)
+
+    for extra_p in _normalize_extra_models_dirs(cfg.get("extra_models_dirs"), str(cfg.get("models_dir") or "")):
+        _add_root(extra_p)
+
+    if bool(cfg.get("comfyui_fallback", True)) and isinstance(doc, dict):
+        for item in doc.get("models_roots") or []:
+            if not isinstance(item, dict):
                 continue
-            if own_dir_key and _norm_model_dir_key(raw_p) == own_dir_key:
+            if not item.get("exists") or str(item.get("source") or "").lower() in ("tela", "explicit"):
                 continue
-            out.append(p)
+            _add_root(str(item.get("path") or ""))
     return out
 
 
@@ -3010,19 +3048,49 @@ def infer_lora_role(lora: str) -> str:
     return "any"
 
 
+def _parse_custom_size(raw_size: str, *, min_side: int = 256, max_side: int = 2560) -> str:
+    """Parses `WxH` custom resolution, clamps to safe bounds, and aligns each side to 32px."""
+    s = str(raw_size or "").strip().lower()
+    if not s:
+        return ""
+    m = re.match(r"^\s*(\d{2,5})\s*[x×*]\s*(\d{2,5})\s*$", s)
+    if not m:
+        return ""
+    w_raw = max(min_side, min(max_side, int(m.group(1))))
+    h_raw = max(min_side, min(max_side, int(m.group(2))))
+    max_aligned = max(min_side, (max_side // 32) * 32)
+    w = min(max_aligned, max(min_side, align32(w_raw)))
+    h = min(max_aligned, max(min_side, align32(h_raw)))
+    return f"{w}x{h}"
+
+
 def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
-    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) to exact 32-multiple WxH."""
+    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) or custom WxH to exact 32-multiple size."""
     mp_key = (mp or "").strip().lower().replace("mp", "")
     asp_key = (aspect or "").strip()
+    if asp_key.lower() == "custom" or mp_key == "custom":
+        custom_sz = _parse_custom_size(fallback_size, min_side=256, max_side=2560)
+        if custom_sz:
+            return custom_sz
+        return VIDEO_SIZE_MAP["0.98"]["16:9"]
     if mp_key in VIDEO_SIZE_MAP and asp_key in VIDEO_SIZE_MAP[mp_key]:
         return VIDEO_SIZE_MAP[mp_key][asp_key]
-    if fallback_size and "x" in fallback_size.lower():
-        try:
-            ws, hs = fallback_size.lower().split("x", 1)
-            return f"{align32(int(ws))}x{align32(int(hs))}"
-        except Exception:
-            pass
+    custom_fb = _parse_custom_size(fallback_size, min_side=256, max_side=2560)
+    if custom_fb:
+        return custom_fb
     return VIDEO_SIZE_MAP["0.98"]["16:9"]
+
+
+def resolve_image_size(aspect: str, megapixels: str, fallback_size: str = "") -> str:
+    """Resolves official still image aspect x MP or custom WxH to 32-aligned WxH."""
+    asp_key = (aspect or "9:16").strip()
+    mp_key = (megapixels or "4mp").strip().lower()
+    if asp_key.lower() == "custom" or mp_key == "custom":
+        custom_sz = _parse_custom_size(fallback_size, min_side=256, max_side=6144)
+        if custom_sz:
+            return custom_sz
+        return "1536x2720"
+    return IMAGE_SIZE_MAP.get((asp_key, mp_key), "1536x2720")
 
 
 def validate_knots_csv(raw_knots: str) -> str:
@@ -4263,20 +4331,33 @@ def _add_model_readiness(
     elif not scan.get("available_text_encoders"):
         missing.append("Qwen3-VL 文本编码器")
     installed = {item["id"] for item in scan.get("catalog", []) if item["installed"]}
-    for model_id, label in (("video_vae_int8", "视频 VAE"), ("audio_vae_fp32", "音频 VAE")):
-        if model_id not in installed:
-            missing.append(label)
+    if not use_image_vae:
+        if "video_vae_int8" not in installed and "video_vae_fp16" not in installed:
+            missing.append("视频 VAE")
+        if "audio_vae_fp32" not in installed:
+            missing.append("音频 VAE")
     if lora not in ("", "auto", "none") and not found(lora, "available_loras"):
         missing.append(f"LoRA {lora}")
     lora2 = str(getattr(req, "lora2", "") or "").strip()
-    if use_second_lora and lora2 not in ("", "auto", "none") and not found(lora2, "available_loras"):
-        missing.append(f"第二个 LoRA {lora2}")
+    if use_second_lora:
+        norm_extras = _normalize_extra_loras(
+            getattr(req, "extra_loras", None),
+            legacy_lora2=lora2,
+            primary_lora=lora,
+        )
+        for ex in norm_extras:
+            ex_f = str(ex.get("file") or "").strip()
+            if ex_f and not found(ex_f, "available_loras"):
+                if lora2 and ex_f.casefold() == lora2.casefold():
+                    missing.append(f"第二个 LoRA {ex_f}")
+                else:
+                    missing.append(f"追加 LoRA {ex_f}")
     if use_image_vae:
         image_vae = str(getattr(req, "image_vae", "auto") or "auto").strip()
         if image_vae in ("", "auto"):
             if not scan.get("available_image_vaes"):
                 missing.append("2D 生图 VAE")
-        elif not found(image_vae, "available_image_vaes"):
+        elif image_vae.lower() != "off" and not found(image_vae, "available_image_vaes"):
             missing.append(f"指定生图 VAE {image_vae}")
     if missing:
         _add_conflict(conflicts, cid="model_dependencies_missing", layer="L1", severity="error",
@@ -5647,6 +5728,19 @@ def compile_video_plan(
         tela_caps=doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else None,
     )
 
+    if (req.aspect or "").strip().lower() == "custom" and (tw * th) / 1_000_000.0 > 2.2:
+        _add_conflict(
+            conflicts,
+            cid="custom_size_high_mp",
+            layer="L3",
+            severity="warn",
+            hard=False,
+            message=f"自定义分辨率 {tw}×{th} ({(tw * th) / 1_000_000.0:.2f} MP) 超出视频官方 2.0MP 上限，显存需求与耗时将明显上升。",
+            fix_label="切回 16:9",
+            fix_patch={"aspect": "16:9"},
+            expert_override=bool(req.expert_override),
+        )
+
     if req.dwd_adapter and req.dwd_adapter.strip().lower() == "auto_pih3" and not resolved_dwd:
         _add_conflict(
             conflicts,
@@ -5696,6 +5790,7 @@ def compile_video_plan(
         _add_conflict(conflicts, cid="fl2va_empty", layer="L1", severity="error", hard=True, message="首尾帧模式下请至少上传一张『起始首帧图』或『结束尾帧图』。")
 
     canvas_p = (req.canvas_path or "").strip()
+
     mask_p = (req.mask_path or "").strip()
     denoise_val = float(req.denoise if req.denoise is not None else 0.85)
     if submode == "inpaint":
@@ -6191,7 +6286,7 @@ def compile_video_plan(
     # P0-3: when ComfyUI fallback roots exist, omit `--models` so tela keeps discovering
     # them (TELA_MODELS in _tela_runtime_env still pins the primary root).
     vid_models_args: list[str] = (
-        [] if (bool(cfg.get("comfyui_fallback", True)) and extra_roots) else ["--models", models_dir]
+        [] if extra_roots else ["--models", models_dir]
     )
 
     # P0-2: tela inpaint auto-derives full_frames = ((count-5)/17)*17+5 from the canvas
@@ -6452,9 +6547,13 @@ def compile_swap_plan(
     is_remake = swap_engine in ("viggle_swap", "viggle_edit")
 
     if not target_size:
-        asp = req.aspect if req.aspect and req.aspect != "auto" else "9:16"
-        default_mp = "0.57" if is_remake else "0.98"
-        target_size = resolve_video_size(asp, req.mp or default_mp, "")
+        asp_raw = (req.aspect or "").strip().lower()
+        if asp_raw == "custom":
+            target_size = resolve_video_size("custom", req.mp, req.size)
+        else:
+            asp = req.aspect if req.aspect and asp_raw != "auto" else "9:16"
+            default_mp = "0.57" if is_remake else "0.98"
+            target_size = resolve_video_size(asp, req.mp or default_mp, "")
     tw, th = [int(x) for x in target_size.split("x")]
     if clip_dur <= 0:
         clip_dur = 5.0 if req.duration_mode == "preview_5s" else 15.0
@@ -6519,6 +6618,19 @@ def compile_swap_plan(
         expert_override=bool(req.expert_override),
         tela_caps=doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else None,
     )
+
+    if (req.aspect or "").strip().lower() == "custom" and (tw * th) / 1_000_000.0 > 2.2:
+        _add_conflict(
+            conflicts,
+            cid="custom_size_high_mp",
+            layer="L3",
+            severity="warn",
+            hard=False,
+            message=f"自定义换人分辨率 {tw}×{th} ({(tw * th) / 1_000_000.0:.2f} MP) 超出视频官方 2.0MP 上限，显存占用将升高。",
+            fix_label="切回自动比例",
+            fix_patch={"aspect": "auto"},
+            expert_override=bool(req.expert_override),
+        )
 
     extra_imgs = [p.strip() for p in req.extra_ref_images if p.strip()][:6]
     role_raw = (req.role_image or "").strip()
@@ -6964,7 +7076,7 @@ def compile_swap_plan(
     # P0-3: keep ComfyUI fallback discovery alive by omitting `--models` when
     # fallback roots exist (TELA_MODELS env still pins the primary root).
     swap_models_args: list[str] = (
-        [] if (bool(cfg.get("comfyui_fallback", True)) and extra_roots) else ["--models", models_dir]
+        [] if extra_roots else ["--models", models_dir]
     )
     cmd = [
         str(TELA_EXE),
@@ -7132,9 +7244,7 @@ def compile_image_plan(
     """Single source of truth for Still Image generation & Inpaint (L0 -> L6 priority compiler)."""
     models_dir = cfg.get("models_dir", "")
     extra_roots = _fallback_model_roots(cfg, doc)
-    asp_key = (req.aspect or "9:16").strip()
-    mp_key = (req.megapixels or "4mp").strip().lower()
-    size = IMAGE_SIZE_MAP.get((asp_key, mp_key), "1536x2720")
+    size = resolve_image_size(req.aspect, req.megapixels, req.size)
     tw, th = [int(x) for x in size.split("x")]
     gpu_cc = int(doc.get("gpu_cc") or 0)
     tela_ver = str(doc.get("tela_version") or "")
@@ -7213,6 +7323,19 @@ def compile_image_plan(
         expert_override=bool(req.expert_override),
         tela_caps=doc.get("tela_caps") if isinstance(doc.get("tela_caps"), dict) else None,
     )
+
+    if (req.aspect or "").strip().lower() == "custom" and (tw * th) / 1_000_000.0 > 16.8:
+        _add_conflict(
+            conflicts,
+            cid="custom_size_high_mp",
+            layer="L3",
+            severity="warn",
+            hard=False,
+            message=f"自定义生图分辨率 {tw}×{th} ({(tw * th) / 1_000_000.0:.1f} MP) 超出 16MP 推荐区间，请留意显存与编码内存。",
+            fix_label="切回 9:16",
+            fix_patch={"aspect": "9:16"},
+            expert_override=bool(req.expert_override),
+        )
 
     mask_p = (req.mask_path or "").strip()
     denoise_val = float(req.denoise if req.denoise is not None else 0.75)
@@ -7329,7 +7452,7 @@ def compile_image_plan(
 
     # P0-3: omit `--models` when ComfyUI fallback roots exist (see compile_video_plan).
     img_models_args: list[str] = (
-        [] if (bool(cfg.get("comfyui_fallback", True)) and extra_roots) else ["--models", models_dir]
+        [] if extra_roots else ["--models", models_dir]
     )
     cmd = [
         str(TELA_EXE),
@@ -7540,7 +7663,7 @@ def compile_upscale_plan(
     is_vid_in = bool(in_raw and _is_video_path(in_raw))
     # P0-3: omit `--models` when ComfyUI fallback roots exist (see compile_video_plan).
     up_models_args: list[str] = (
-        [] if (bool(cfg.get("comfyui_fallback", True)) and up_extra_roots) else ["--models", models_dir]
+        [] if up_extra_roots else ["--models", models_dir]
     )
     cmd: list[str] = [
         str(TELA_EXE),
@@ -7984,6 +8107,7 @@ class SettingsReq(BaseModel):
     text_int4: bool | None = None
     gpu_limit: int | None = None  # 0=off | 10..100
     comfyui_fallback: bool | None = None
+    extra_models_dirs: list[str] | None = None
     user_ui_mode: str | None = None
     llm_api_base: str | None = None
     llm_api_key: str | None = None
@@ -8091,6 +8215,7 @@ class ImageGenReq(BaseModel):
     keep_raw_prompt: bool = False
     aspect: str = "9:16"
     megapixels: str = "4mp"
+    size: str = ""
     ref_image: str = ""
     ref_images: list[str] = []
     canvas_path: str = ""
@@ -8351,6 +8476,11 @@ class McpFirewallReq(BaseModel):
     port: int | None = None
 
 
+class StorageDedupReq(BaseModel):
+    scope: str = "uploads"  # uploads | outputs | all
+    dry_run: bool = False
+
+
 # ==============================================================================
 # Core Routes: Status, Tasks, Logs, Recipes, Settings
 # ==============================================================================
@@ -8377,6 +8507,29 @@ def api_status() -> dict[str, Any]:
         extra_roots=_fallback_model_roots(cfg, doctor),
         tela_version=str(doctor.get("tela_version") or ""),
     )
+    extra_roots_summary: list[dict[str, Any]] = []
+    for ep in cfg.get("extra_models_dirs") or []:
+        ep_p = Path(ep)
+        if ep_p.is_dir():
+            sub_scan = scan_models_directory(
+                ep_p,
+                gpu_cc=doctor.get("gpu_cc", 0),
+                tela_version=str(doctor.get("tela_version") or ""),
+            )
+            extra_roots_summary.append({
+                "path": ep,
+                "exists": True,
+                "installed_count": sum(bool(item["installed"]) for item in sub_scan["catalog"]),
+                "checkpoint_count": len(sub_scan["available_dit"]),
+            })
+        else:
+            extra_roots_summary.append({
+                "path": ep,
+                "exists": False,
+                "installed_count": 0,
+                "checkpoint_count": 0,
+            })
+    scan["extra_roots_summary"] = extra_roots_summary
     if models_path:
         for item in scan["catalog"]:
             if item["installed"]:
@@ -8891,6 +9044,26 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
     if req.comfyui_fallback is not None:
         cfg["comfyui_fallback"] = bool(req.comfyui_fallback)
         _invalidate_gpu_caches()
+    if req.extra_models_dirs is not None:
+        norm_extra_dirs: list[str] = []
+        prim_key = _norm_model_dir_key(str(cfg.get("models_dir") or ""))
+        seen_ed: set[str] = set()
+        for raw_ed in req.extra_models_dirs:
+            s_ed = str(raw_ed or "").strip().strip('"').strip()
+            if not s_ed:
+                continue
+            ed_p = _resolve_comfy_models_dir(s_ed)
+            if not ed_p.is_dir():
+                raise HTTPException(status_code=400, detail=f"找不到附加模型目录：{ed_p}")
+            ed_str = str(ed_p)
+            ed_k = _norm_model_dir_key(ed_str)
+            if ed_k == prim_key or ed_k in seen_ed:
+                continue
+            seen_ed.add(ed_k)
+            norm_extra_dirs.append(ed_str)
+        if norm_extra_dirs != (cfg.get("extra_models_dirs") or []):
+            _invalidate_gpu_caches()
+        cfg["extra_models_dirs"] = norm_extra_dirs
     if req.user_ui_mode in ("beginner", "pro"):
         cfg["user_ui_mode"] = req.user_ui_mode
     if req.llm_api_base is not None:
@@ -9949,7 +10122,7 @@ def _worker_build_refmod(req: RefModBuildReq, cfg: dict[str, Any], doc: dict[str
     # P0-3: omit `--models` when ComfyUI fallback roots exist so tela keeps discovering
     # them (TELA_MODELS from _tela_runtime_env still pins the primary root).
     models_args_rm: list[str] = (
-        [] if (bool(cfg.get("comfyui_fallback", True)) and extra_roots_rm) else ["--models", str(models_dir)]
+        [] if extra_roots_rm else ["--models", str(models_dir)]
     )
     # Honor the configured VRAM budget mode (custom / low / high) like the render compilers.
     vram_gb_rm = float(doc.get("vram_total_gb") or 0.0)
@@ -10085,7 +10258,7 @@ def _delete_refmod_file(refmod_name: str, cfg: dict[str, Any]) -> dict[str, Any]
         if fb_hit and fb_hit.get("from_fallback"):
             raise HTTPException(
                 status_code=400,
-                detail=f"该 RefMod 位于外部只读 ComfyUI 目录中，为保护您的外部模型库，请手工删除：{fb_hit.get('abs_path', '')}",
+                detail=f"该 RefMod 位于外部只读模型目录（ComfyUI / 附加模型目录）中，为保护您的外部模型库，请手工删除：{fb_hit.get('abs_path', '')}",
             )
         raise HTTPException(status_code=404, detail=f"找不到 RefMod 模块：{stem}")
 
@@ -10109,6 +10282,80 @@ def api_delete_refmod_post(req: DeleteRefModReq) -> dict[str, Any]:
 # ==============================================================================
 # File Upload, Output Sidecar Metadata, Gallery & LLM Assistants
 # ==============================================================================
+_UPLOAD_INDEX_LOCK = threading.Lock()
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1048576)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_upload_hash_index(uploads_dir: Path) -> dict[str, str]:
+    idx_file = uploads_dir / ".sha256_index.json"
+    if not idx_file.is_file():
+        return {}
+    try:
+        raw = json.loads(_read_text_utf8_or_gbk(idx_file))
+        if isinstance(raw, dict):
+            return {str(k): str(v) for k, v in raw.items() if k and v}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_upload_hash_index(uploads_dir: Path, idx: dict[str, str]) -> None:
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    _atomic_write_json(uploads_dir / ".sha256_index.json", idx)
+
+
+def _find_or_register_upload_by_hash(
+    uploads_dir: Path,
+    digest: str,
+    ext: str,
+    byte_size: int,
+) -> Path | None:
+    """Reuses an existing file in `uploads_dir` matching the exact SHA-256 and extension."""
+    idx_changed = False
+    idx = _load_upload_hash_index(uploads_dir)
+    mapped_name = idx.get(digest, "")
+    if mapped_name:
+        cand = uploads_dir / Path(mapped_name).name
+        if cand.is_file() and cand.suffix.lower() == ext and cand.stat().st_size == byte_size:
+            if _file_sha256(cand) == digest:
+                return cand
+        idx.pop(digest, None)
+        idx_changed = True
+
+    # Lazy check for legacy pre-index uploads sharing exact size & extension
+    if uploads_dir.is_dir():
+        cands = sorted(
+            (p for p in uploads_dir.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() == ext),
+            key=lambda p: (p.stat().st_mtime, len(p.name), p.name),
+        )
+        for cand in cands:
+            try:
+                if cand.stat().st_size != byte_size:
+                    continue
+                cand_hash = _file_sha256(cand)
+            except OSError:
+                continue
+            if cand_hash and cand_hash not in idx:
+                idx[cand_hash] = cand.name
+                idx_changed = True
+            if cand_hash == digest:
+                _save_upload_hash_index(uploads_dir, idx)
+                return cand
+    if idx_changed:
+        _save_upload_hash_index(uploads_dir, idx)
+    return None
+
+
 @app.post("/api/upload")
 async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
     raw_ext = Path(file.filename or "upload.bin").suffix.lower()
@@ -10117,13 +10364,30 @@ async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
         ext = ".bin"
     if ext == ".aac":
         raise HTTPException(status_code=400, detail="Tela 暂不支持裸 .aac 音频文件，请转换为 .wav / .mp3 / .m4a / .flac / .ogg 后上传。")
-    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(file.filename or "media").stem).strip("_")[:40] or "media"
-    ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    nonce = uuid.uuid4().hex[:6]
-    out_name = f"{ts}_{nonce}_{safe_stem}{ext}"
-    dst = OUTPUT_DIR / "uploads" / out_name
+
     content = await file.read()
-    dst.write_bytes(content)
+    digest = hashlib.sha256(content).hexdigest()
+    uploads_dir = OUTPUT_DIR / "uploads"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+
+    deduplicated = False
+    with _UPLOAD_INDEX_LOCK:
+        existing = _find_or_register_upload_by_hash(uploads_dir, digest, ext, len(content))
+        if existing is not None:
+            dst = existing
+            out_name = existing.name
+            deduplicated = True
+        else:
+            safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(file.filename or "media").stem).strip("_")[:40] or "media"
+            ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
+            nonce = uuid.uuid4().hex[:6]
+            out_name = f"{ts}_{nonce}_{safe_stem}{ext}"
+            dst = uploads_dir / out_name
+            dst.write_bytes(content)
+            idx = _load_upload_hash_index(uploads_dir)
+            idx[digest] = out_name
+            _save_upload_hash_index(uploads_dir, idx)
+
     if ext in (".mp4", ".mov", ".mkv", ".webm", ".avi"):
         media_type = "video"
         meta = probe_media_file(dst)
@@ -10141,6 +10405,228 @@ async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
         "orig_name": file.filename or out_name,
         "media_type": media_type,
         "meta": meta,
+        "deduplicated": deduplicated,
+        "sha256": digest,
+    }
+
+
+def _collect_active_queue_paths() -> set[str]:
+    """Collects normalized filesystem paths referenced by active or pending queue jobs."""
+    refs: set[str] = set()
+
+    def _walk(val: Any) -> None:
+        if isinstance(val, str):
+            s = val.strip()
+            if s and ("\\" in s or "/" in s):
+                try:
+                    refs.add(os.path.normcase(str(Path(s).resolve())))
+                except OSError:
+                    pass
+        elif isinstance(val, dict):
+            for v in val.values():
+                _walk(v)
+        elif isinstance(val, (list, tuple)):
+            for v in val:
+                _walk(v)
+
+    with QUEUE_CTRL._lock:
+        entries = ([QUEUE_CTRL.active] if QUEUE_CTRL.active else []) + list(QUEUE_CTRL.pending)
+        for ent in entries:
+            if isinstance(ent, dict):
+                _walk(ent.get("params"))
+                _walk(ent.get("_args"))
+    return refs
+
+
+def _scan_bucket_duplicates(
+    files: list[Path],
+    bucket: str,
+    *,
+    active_paths: set[str],
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Finds exact-SHA-256 duplicates in a file list after fast file-size grouping."""
+    by_size: dict[int, list[Path]] = {}
+    for fp in files:
+        try:
+            st = fp.stat()
+            if st.st_size <= 0:
+                continue
+            by_size.setdefault(int(st.st_size), []).append(fp)
+        except OSError:
+            continue
+
+    groups: list[dict[str, Any]] = []
+    dup_count = 0
+    reclaim_bytes = 0
+    for sz, size_group in by_size.items():
+        if len(size_group) < 2:
+            continue
+        by_hash: dict[str, list[Path]] = {}
+        for fp in size_group:
+            try:
+                h = _file_sha256(fp)
+                by_hash.setdefault(h, []).append(fp)
+            except OSError:
+                continue
+        for h, hfiles in by_hash.items():
+            if len(hfiles) < 2:
+                continue
+
+            def _keep_sort_key(p: Path) -> tuple[int, int, float, int, str]:
+                p_norm = os.path.normcase(str(p.resolve()))
+                is_active = 0 if p_norm in active_paths else 1
+                has_meta = 0 if (bucket == "outputs" and p.with_suffix(".meta.json").is_file()) else 1
+                try:
+                    mtime = float(p.stat().st_mtime)
+                except OSError:
+                    mtime = 0.0
+                return (is_active, has_meta, mtime, len(p.name), p.name.lower())
+
+            ordered = sorted(hfiles, key=_keep_sort_key)
+            keeper = ordered[0]
+            dups = ordered[1:]
+            dup_count += len(dups)
+            reclaim_bytes += sz * len(dups)
+            groups.append({
+                "bucket": bucket,
+                "sha256": h,
+                "size_bytes": sz,
+                "keep": str(keeper),
+                "duplicates": [str(d) for d in dups],
+            })
+    return groups, dup_count, reclaim_bytes
+
+
+def _scan_duplicate_storage(scope: str = "all") -> dict[str, Any]:
+    sc = (scope or "all").strip().lower()
+    if sc not in ("uploads", "outputs", "all"):
+        raise HTTPException(status_code=400, detail="无效的去重范围 (scope 须为 uploads / outputs / all)")
+    active_paths = _collect_active_queue_paths()
+
+    groups: list[dict[str, Any]] = []
+    up_dups = 0
+    up_bytes = 0
+    out_dups = 0
+    out_bytes = 0
+
+    if sc in ("uploads", "all"):
+        uploads_dir = OUTPUT_DIR / "uploads"
+        up_files = (
+            [p for p in uploads_dir.iterdir() if p.is_file() and not p.name.startswith(".")]
+            if uploads_dir.is_dir()
+            else []
+        )
+        ug, up_dups, up_bytes = _scan_bucket_duplicates(up_files, "uploads", active_paths=active_paths)
+        groups.extend(ug)
+
+    if sc in ("outputs", "all"):
+        out_files: list[Path] = []
+        for sub in ("images", "videos", "swaps", "upscales"):
+            sub_dir = OUTPUT_DIR / sub
+            if not sub_dir.is_dir():
+                continue
+            for p in sub_dir.rglob("*"):
+                if not p.is_file():
+                    continue
+                low_name = p.name.lower()
+                if p.name.startswith(".") or low_name.endswith(".meta.json") or low_name.endswith("_orig_ref.mp4"):
+                    continue
+                out_files.append(p)
+        og, out_dups, out_bytes = _scan_bucket_duplicates(out_files, "outputs", active_paths=active_paths)
+        groups.extend(og)
+
+    return {
+        "ok": True,
+        "scope": sc,
+        "uploads_duplicates": up_dups,
+        "uploads_reclaim_bytes": up_bytes,
+        "outputs_duplicates": out_dups,
+        "outputs_reclaim_bytes": out_bytes,
+        "total_duplicates": up_dups + out_dups,
+        "total_reclaim_bytes": up_bytes + out_bytes,
+        "groups": groups,
+    }
+
+
+@app.get("/api/storage/duplicates")
+def api_storage_duplicates(scope: str = "all") -> dict[str, Any]:
+    return _scan_duplicate_storage(scope)
+
+
+@app.post("/api/storage/deduplicate")
+def api_storage_deduplicate(req: StorageDedupReq) -> dict[str, Any]:
+    sc = (req.scope or "uploads").strip().lower()
+    scan = _scan_duplicate_storage(sc)
+    if req.dry_run:
+        return {
+            "ok": True,
+            "scope": sc,
+            "dry_run": True,
+            "deleted_count": 0,
+            "freed_bytes": 0,
+            "skipped_active": 0,
+            "deleted_files": [],
+            "scan": scan,
+        }
+
+    active_paths = _collect_active_queue_paths()
+    deleted_files: list[str] = []
+    deleted_uploads: set[str] = set()
+    freed_bytes = 0
+    skipped_active = 0
+
+    for grp in scan["groups"]:
+        keep_p = Path(grp["keep"])
+        exp_hash = grp["sha256"]
+        if not keep_p.is_file():
+            continue
+        try:
+            if _file_sha256(keep_p) != exp_hash:
+                continue
+        except OSError:
+            continue
+        for dup_raw in grp["duplicates"]:
+            dup_p = Path(dup_raw)
+            if not dup_p.is_file():
+                continue
+            if os.path.normcase(str(dup_p.resolve())) in active_paths:
+                skipped_active += 1
+                continue
+            try:
+                if _file_sha256(dup_p) != exp_hash:
+                    continue
+                sz = int(dup_p.stat().st_size)
+                dup_p.unlink()
+                deleted_files.append(str(dup_p))
+                freed_bytes += sz
+                if grp["bucket"] == "uploads":
+                    deleted_uploads.add(dup_p.name)
+                elif grp["bucket"] == "outputs":
+                    meta_p = dup_p.with_suffix(".meta.json")
+                    if meta_p.is_file():
+                        meta_p.unlink(missing_ok=True)
+                    orig_ref = dup_p.with_name(f"{dup_p.stem}_orig_ref.mp4")
+                    if orig_ref.is_file():
+                        orig_ref.unlink(missing_ok=True)
+            except OSError:
+                continue
+
+    if deleted_uploads:
+        uploads_dir = OUTPUT_DIR / "uploads"
+        with _UPLOAD_INDEX_LOCK:
+            idx = _load_upload_hash_index(uploads_dir)
+            cleaned_idx = {h: fn for h, fn in idx.items() if fn not in deleted_uploads and (uploads_dir / fn).is_file()}
+            if cleaned_idx != idx:
+                _save_upload_hash_index(uploads_dir, cleaned_idx)
+
+    return {
+        "ok": True,
+        "scope": sc,
+        "dry_run": False,
+        "deleted_count": len(deleted_files),
+        "freed_bytes": freed_bytes,
+        "skipped_active": skipped_active,
+        "deleted_files": deleted_files,
     }
 
 
@@ -11494,9 +11980,7 @@ def _refresh_doc_if_queued_stale(cfg: dict[str, Any], doc: dict[str, Any]) -> di
 
 def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
     doc = _refresh_doc_if_queued_stale(cfg, doc)
-    asp_key = (req.aspect or "9:16").strip()
-    mp_key = (req.megapixels or "4mp").strip().lower()
-    size = IMAGE_SIZE_MAP.get((asp_key, mp_key), "1536x2720")
+    size = resolve_image_size(req.aspect, req.megapixels, req.size)
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
     auto_name = f"img_{ts}_{size}.png"
     img_root = OUTPUT_DIR / "images"
@@ -11944,7 +12428,9 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         raise RuntimeError(f"找不到原动作视频：{guide_p}")
 
     meta = probe_media_file(guide_p)
-    if req.aspect and req.aspect != "auto":
+    if (req.aspect or "").strip().lower() == "custom":
+        target_size = resolve_video_size("custom", req.mp, req.size)
+    elif req.aspect and req.aspect != "auto":
         target_size = resolve_video_size(req.aspect, req.mp, meta["suggested_size"])
     elif req.size and req.size != "auto" and "x" in req.size:
         ws, hs = req.size.split("x", 1)
@@ -12646,6 +13132,7 @@ def _build_mcp_bridge() -> McpBridge:
             prompt=str(args.get("prompt") or "").strip(),
             aspect=str(args.get("aspect") or "9:16"),
             megapixels=str(args.get("megapixels") or "4mp"),
+            size=str(args.get("size") or ""),
             checkpoint=str(args.get("checkpoint") or "auto"),
             lora=str(args.get("lora") or "none"),
             lora_strength=float(args.get("lora_strength") if args.get("lora_strength") is not None else 1.0),
@@ -12695,6 +13182,7 @@ def _build_mcp_bridge() -> McpBridge:
             video_submode=submode,
             aspect=str(args.get("aspect") or "16:9"),
             mp=str(args.get("megapixels") or "0.98"),
+            size=str(args.get("size") or ""),
             seconds=float(args.get("seconds") if args.get("seconds") is not None else 5.0),
             checkpoint=str(args.get("checkpoint") or "auto"),
             lora=str(args.get("lora") or "auto"),
@@ -12748,6 +13236,7 @@ def _build_mcp_bridge() -> McpBridge:
             custom_prompt=str(args.get("custom_prompt") or ""),
             aspect=str(args.get("aspect") or "auto"),
             mp=str(args.get("megapixels") or "0.98"),
+            size=str(args.get("size") or "auto"),
             duration_mode=str(args.get("duration_mode") or "preview_5s"),
             start_sec=float(args.get("start_sec") if args.get("start_sec") is not None else 4.0),
             seed=int(args.get("seed") if args.get("seed") is not None else 1489),

@@ -658,3 +658,109 @@ test('v0.4.11 log auto-scroll, scheduler presets, multi-LoRA, storyboard split, 
   assert.equal(vm.runInContext('state.video.extraLoras.length',f.context),1);
   assert.equal(vm.runInContext('state.video.extraLoras[0].file',f.context),'styleA.safetensors');
 });
+
+test('PR #31-#33 audit, extra model dirs, storage dedup, and custom resolution UI/JS flows',async()=>{
+  const html=read('studio/static/index.html');
+  for(const id of ['mgrExtraDirsList','cfgExtraDirsList','cfgDedupStatus','bSwapCustomSizeRow','pSwapCustomSizeRow','bVidCustomSizeRow','pVidCustomSizeRow','bImgCustomSizeRow','pImgCustomSizeRow']){
+    assert.ok(html.includes(`id="${id}"`),`missing ${id}`);
+  }
+
+  const vm=require('vm');
+  const f=await fixture(); const forms=new Map(); const fetches=[]; let galleryLoaded=0;
+  const makeCls=()=>{const set=new Set();return{set,toggle(c,force){const on=force===undefined?!set.has(c):!!force;if(on)set.add(c);else set.delete(c);return on;},add(...cs){cs.forEach(c=>set.add(c));},remove(...cs){cs.forEach(c=>set.delete(c));},contains(c){return set.has(c);}};};
+  const makeEl=id=>({id,value:'auto',checked:true,open:false,innerHTML:'',textContent:'',children:[],options:[],selectedOptions:[],dataset:{},style:{},classList:makeCls(),
+    querySelector(sel){if(sel==='span') return (this._span=this._span||{textContent:'',classList:makeCls()}); if(sel==='button') return (this._btn=this._btn||{classList:makeCls()}); if(sel==='#xrayOrigRange') return getEl('xrayOrigRange'); if(sel==='#xrayOutRange') return getEl('xrayOutRange'); if(sel==='#vidXrayOrig') return getEl('vidXrayOrig'); if(sel==='#vidXrayOut') return getEl('vidXrayOut'); return null;},
+    querySelectorAll:()=>[],closest:sel=>(sel==='#sw-xray-box'?getEl('sw-xray-box'):null),appendChild(){},addEventListener(){},pause(){},getAttribute:()=>'',getBoundingClientRect:()=>({left:0,width:100,bottom:200})});
+  const getEl=id=>{if(!forms.has(id)) forms.set(id,makeEl(id)); return forms.get(id);};
+  f.context.document.getElementById=getEl;
+  f.context.document.querySelectorAll=()=>[];
+  f.context.document.querySelector=()=>({after(){}});
+  f.context.window.addEventListener=()=>{};
+  f.context.setTimeout=()=>{}; f.context.clearTimeout=()=>{};
+  f.context.confirm=()=>true;
+  f.context.FormData=class{};
+  f.context.EventSource=class{close(){}};
+  f.context.fetch=async(url,opts)=>{
+    fetches.push({url,method:opts?.method||'GET',body:opts?.body?JSON.parse(opts.body):null});
+    if(url==='/api/status') return{ok:true,json:async()=>({ok:true,config:{models_dir:'D:\\M',extra_models_dirs:['E:\\Extra\\models']},models:{extra_roots_summary:[{path:'E:\\Extra\\models',exists:true,installed_count:3,checkpoint_count:1}]},env:{doctor:{}}})};
+    if(url==='/api/scan-model-directory') return{ok:true,json:async()=>({ok:true,models_dir:'E:\\Scan',installed_count:2,checkpoint_count:1})};
+    if(url.startsWith('/api/storage/duplicates')) return{ok:true,json:async()=>({ok:true,uploads_duplicates:2,uploads_reclaim_bytes:1048576,outputs_duplicates:1,outputs_reclaim_bytes:2097152,total_duplicates:3,total_reclaim_bytes:3145728})};
+    if(url==='/api/storage/deduplicate') return{ok:true,json:async()=>({ok:true,deleted_count:1,freed_bytes:2097152,skipped_active:1})};
+    return{ok:true,json:async()=>({ok:true})};
+  };
+  f.context.I18n=f.i18n;
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],f.context);
+  f.context.loadGallery=()=>{galleryLoaded++;};
+
+  // 1. PR #31: separate FFmpeg calibrate vs force update, and read-only scan
+  await vm.runInContext("configureFfmpeg(false);configureFfmpeg(true);",f.context);
+  assert.ok(fetches.some(c=>c.url==='/api/fix-ffmpeg'&&c.method==='POST'));
+  assert.ok(fetches.some(c=>c.url==='/api/fix-ffmpeg?force=true'&&c.method==='POST'));
+  getEl('mgrDirInput').value='E:\\Scan';
+  await vm.runInContext("scanModelDirectory()",f.context);
+  assert.ok(fetches.some(c=>c.url==='/api/scan-model-directory'));
+  assert.ok(getEl('mgrDirectoryScanResult').textContent.includes('2'));
+
+  // 2. PR #32: readiness UI, null download guard, and readinessKey tracks extra_loras
+  vm.runInContext("appStatus={config:{models_dir:'D:\\\\M',extra_models_dirs:['E:\\\\Extra\\\\models']},models:{extra_roots_summary:[{path:'E:\\\\Extra\\\\models',exists:true,installed_count:3,checkpoint_count:1}]},env:{doctor:{}}};",f.context);
+  vm.runInContext("renderModelReadiness({ready:false,reasons:['Missing ckpt']})",f.context);
+  assert.equal(getEl('bCta').disabled,true);
+  assert.ok(getEl('bModelReadiness').classList.contains('is-blocked'));
+  vm.runInContext("mode='pro';task='video';state.video.extraLoras=[];schedulePreview(true);const k1=readinessKey;state.video.extraLoras=[{file:'a.safetensors',strength:0.5,mode:'auto'}];schedulePreview(true);const k2=readinessKey;globalThis._kDiff=(k1!==k2);",f.context);
+  assert.equal(f.context._kDiff,true);
+  vm.runInContext("renderDownloadSummary(null)",f.context);
+
+  // 3. PR #33: X-ray toggle & curtain bottom 54px control strip guard
+  vm.runInContext("setSwapStage('xray')",f.context);
+  assert.ok(getEl('swm-xray').classList.contains('active'));
+  getEl('curtTop').style.clipPath='inset(0 0 0 50%)';
+  vm.runInContext("dragCurt({clientX:80,clientY:180})",f.context); // box.bottom(200)-180 = 20 < 54
+  assert.equal(getEl('curtTop').style.clipPath,'inset(0 0 0 50%)');
+  vm.runInContext("dragCurt({clientX:80,clientY:100})",f.context);
+  assert.equal(getEl('curtTop').style.clipPath,'inset(0 0 0 80%)');
+
+  // 4. Issue #34: extra model dirs UI render, add, remove
+  vm.runInContext("renderExtraModelDirs()",f.context);
+  assert.ok(getEl('mgrExtraDirsList').innerHTML.includes('E:\\Extra\\models'));
+  getEl('mgrExtraDirInput').value='F:\\MoreModels';
+  await vm.runInContext("addExtraModelDir('mgrExtraDirInput')",f.context);
+  const saveAdd=fetches.find(c=>c.url==='/api/settings'&&c.body?.extra_models_dirs?.length===2);
+  assert.ok(saveAdd);
+  await vm.runInContext("removeExtraModelDir(0)",f.context);
+  const saveRm=fetches.find(c=>c.url==='/api/settings'&&c.body?.extra_models_dirs?.length===0);
+  assert.ok(saveRm);
+
+  // 5. Issue #30: scan & cleanup storage duplicates
+  await vm.runInContext("scanStorageDuplicates()",f.context);
+  assert.ok(getEl('cfgDedupStatus').textContent.includes('3.00 MB'));
+  await vm.runInContext("runStorageDedup('outputs')",f.context);
+  assert.ok(getEl('cfgDedupStatus').textContent.includes('2.00 MB'));
+  assert.equal(galleryLoaded,1);
+
+  // 6. Custom Resolution: align32, flip, preserve against media probe, payload, fix patch, meta restore
+  vm.runInContext("task='video';syncVidField('aspect','custom');syncCustomSize('video','w',1920,{align:true});syncCustomSize('video','h',1080,{align:true});",f.context);
+  assert.equal(vm.runInContext("getActiveCanvasSize('video')",f.context),'1920x1088');
+  assert.equal(vm.runInContext("_calcUpscaledSizeLabel('video').outSize",f.context),'1920x1088');
+  vm.runInContext("state.video.upscaler='relayvsr';",f.context);
+  assert.equal(vm.runInContext("_calcUpscaledSizeLabel('video').outSize",f.context),'3840x2176');
+  vm.runInContext("state.video.upscaler='off';flipCustomSize('video');",f.context);
+  assert.equal(vm.runInContext("getActiveCanvasSize('video')",f.context),'1088x1920');
+  vm.runInContext("applySuggestedMediaAspect('video',{probed:true,width:720,height:1280,suggested_aspect:'9:16'})",f.context);
+  assert.equal(vm.runInContext("state.video.aspect",f.context),'custom');
+  const vCustomPay=JSON.parse(vm.runInContext("JSON.stringify(buildTaskPayload(true))",f.context));
+  assert.equal(vCustomPay.aspect,'custom');
+  assert.equal(vCustomPay.size,'1088x1920');
+
+  vm.runInContext("task='image';syncImgField('aspect','custom');syncCustomSize('image','w',4100,{align:true});syncCustomSize('image','h',3000,{align:true});",f.context);
+  const iCustomPay=JSON.parse(vm.runInContext("JSON.stringify(buildTaskPayload(true))",f.context));
+  assert.equal(iCustomPay.size,'4096x3008');
+  await vm.runInContext("applyFixPatch({aspect:'9:16'})",f.context);
+  assert.equal(vm.runInContext("state.image.aspect",f.context),'9:16');
+
+  vm.runInContext("applyMetaParamsToWorkspace('swap',{aspect:'custom',size:'1024x576',guide_video:'/v.mp4',role_image:'/r.png'})",f.context);
+  assert.equal(vm.runInContext("state.swap.aspect",f.context),'custom');
+  assert.equal(vm.runInContext("getActiveCanvasSize('swap')",f.context),'1024x576');
+  vm.runInContext("task='swap';",f.context);
+  const sCustomPay=JSON.parse(vm.runInContext("JSON.stringify(buildTaskPayload(true))",f.context));
+  assert.equal(sCustomPay.size,'1024x576');
+});

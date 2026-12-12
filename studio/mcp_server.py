@@ -540,8 +540,9 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "prompt": {"type": "string", "description": "正向画面提示词。"},
-                "aspect": {"type": "string", "description": "画幅比例，如 9:16、16:9、21:9、3:4、1:1。"},
+                "aspect": {"type": "string", "description": "画幅比例，如 9:16、16:9、21:9、3:4、1:1 或 custom（配合 size）。"},
                 "megapixels": {"type": "string", "description": "分辨率档位，如 4mp、8mp、16mp。"},
+                "size": {"type": "string", "description": "自定义 WxH 分辨率（当 aspect='custom' 时生效，自动对齐 32 倍数）。"},
                 "checkpoint": {"type": "string", "description": "底座模型名或 auto。"},
                 "lora": {"type": "string", "description": "LoRA 文件名或 none/auto。"},
                 "lora_strength": {"type": "number", "description": "LoRA 权重强度（-4.0 ~ 4.0）。"},
@@ -596,8 +597,9 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "enum": list(_VIDEO_SUBMODES),
                     "description": "视频模式：single / multiref / fl2va / inpaint。",
                 },
-                "aspect": {"type": "string", "description": "画幅比例，如 16:9、21:9、9:16、1:1。"},
+                "aspect": {"type": "string", "description": "画幅比例，如 16:9、21:9、9:16、1:1 或 custom（配合 size）。"},
                 "megapixels": {"type": "string", "description": "分辨率档位，如 0.5、0.7、0.98、1.5。"},
+                "size": {"type": "string", "description": "自定义 WxH 分辨率（当 aspect='custom' 时生效，自动对齐 32 倍数）。"},
                 "seconds": {"type": "number", "description": "目标视频时长（秒，1~600）。"},
                 "checkpoint": {"type": "string", "description": "底座模型名或 auto。"},
                 "lora": {"type": "string", "description": "LoRA 文件名或 auto/none。"},
@@ -666,8 +668,9 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "target_desc": {"type": "string", "description": "原视频待替换主体描述。"},
                 "role_desc": {"type": "string", "description": "新角色外貌/服装特征描述。"},
                 "custom_prompt": {"type": "string", "description": "自定义补充提示词。"},
-                "aspect": {"type": "string", "description": "输出画幅比例或 auto。"},
+                "aspect": {"type": "string", "description": "输出画幅比例（如 auto、9:16、16:9、21:9 或 custom）。"},
                 "megapixels": {"type": "string", "description": "输出分辨率档位。"},
+                "size": {"type": "string", "description": "自定义 WxH 分辨率（当 aspect='custom' 时生效，自动对齐 32 倍数）。"},
                 "duration_mode": {
                     "type": "string",
                     "enum": list(_SWAP_DURATION_MODES),
@@ -1022,7 +1025,7 @@ def _handle_submit_image(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     v_submode = _optional_enum(args, "submode", _IMAGE_SUBMODES)
     if v_submode is not None:
         payload["submode"] = v_submode
-    for str_key in ("aspect", "megapixels"):
+    for str_key in ("aspect", "megapixels", "size"):
         v = _optional_str(args, str_key, max_len=64)
         if v is not None:
             payload[str_key] = v
@@ -1095,7 +1098,7 @@ def _handle_submit_video(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     v_submode = _optional_enum(args, "submode", _VIDEO_SUBMODES)
     if v_submode is not None:
         payload["submode"] = v_submode
-    for str_key in ("aspect", "megapixels"):
+    for str_key in ("aspect", "megapixels", "size"):
         v = _optional_str(args, str_key, max_len=64)
         if v is not None:
             payload[str_key] = v
@@ -1191,7 +1194,7 @@ def _handle_submit_swap(bridge: McpBridge, args: dict[str, Any]) -> dict[str, An
         v = _optional_str(args, text_key, max_len=10000)
         if v is not None:
             payload[text_key] = v
-    for short_key in ("aspect", "megapixels", "pins"):
+    for short_key in ("aspect", "megapixels", "size", "pins"):
         v = _optional_str(args, short_key, max_len=256)
         if v is not None:
             payload[short_key] = v

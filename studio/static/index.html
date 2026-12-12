@@ -1200,6 +1200,7 @@
               <option value="3:4">3:4 竖版</option>
               <option value="4:3">4:3 横版</option>
               <option value="1:1">1:1 方形</option>
+              <option value="custom">自定义分辨率 (W×H)...</option>
             </select>
           </div>
           <div>
@@ -1214,6 +1215,20 @@
               <option value="1.5">1.5 MP (超清)</option>
               <option value="2.0">2.0 MP (官方上限)</option>
             </select>
+          </div>
+        </div>
+        <div class="g2 hidden" id="bSwapCustomSizeRow">
+          <div>
+            <div class="lbl">自定义宽高 (32px对齐)</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="number" class="mono" id="bSwapCustomW" value="736" min="256" max="2560" step="32" oninput="syncCustomSize('swap','w',this.value)" onchange="syncCustomSize('swap','w',this.value,{align:true})" />
+              <span class="sub mono">×</span>
+              <input type="number" class="mono" id="bSwapCustomH" value="1312" min="256" max="2560" step="32" oninput="syncCustomSize('swap','h',this.value)" onchange="syncCustomSize('swap','h',this.value,{align:true})" />
+              <button type="button" class="btn btn-sm" onclick="flipCustomSize('swap')" title="横竖宽高对调">⇄</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+            <span class="sub mono" id="bSwapCustomSizeLbl">736x1312 · 0.97MP</span>
           </div>
         </div>
         <div class="g2">
@@ -1370,6 +1385,7 @@
               <option value="4:3">4:3 复古画幅</option>
               <option value="3:4">3:4 竖版写真</option>
               <option value="1:1">1:1 方形</option>
+              <option value="custom">自定义分辨率 (W×H)...</option>
             </select>
           </div>
           <div>
@@ -1382,6 +1398,20 @@
               <option value="1.5">1.5 MP (超清)</option>
               <option value="2.0">2.0 MP (官方最高)</option>
             </select>
+          </div>
+        </div>
+        <div class="g2 hidden" id="bVidCustomSizeRow">
+          <div>
+            <div class="lbl">自定义宽高 (32px对齐)</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="number" class="mono" id="bVidCustomW" value="1280" min="256" max="2560" step="32" oninput="syncCustomSize('video','w',this.value)" onchange="syncCustomSize('video','w',this.value,{align:true})" />
+              <span class="sub mono">×</span>
+              <input type="number" class="mono" id="bVidCustomH" value="736" min="256" max="2560" step="32" oninput="syncCustomSize('video','h',this.value)" onchange="syncCustomSize('video','h',this.value,{align:true})" />
+              <button type="button" class="btn btn-sm" onclick="flipCustomSize('video')" title="横竖宽高对调">⇄</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+            <span class="sub mono" id="bVidCustomSizeLbl">1280x736 · 0.94MP</span>
           </div>
         </div>
         <div class="g2">
@@ -1515,6 +1545,7 @@
               <option value="16:9">16:9 宽幅电影</option>
               <option value="21:9">21:9 超宽电影</option>
               <option value="1:1">1:1 方形构图</option>
+              <option value="custom">自定义分辨率 (W×H)...</option>
             </select>
           </div>
           <div>
@@ -1524,6 +1555,20 @@
               <option value="8mp">8MP · 4K 精细</option>
               <option value="16mp">16MP · 5K 海报</option>
             </select>
+          </div>
+        </div>
+        <div class="g2 hidden" id="bImgCustomSizeRow">
+          <div>
+            <div class="lbl">自定义宽高 (32px对齐)</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="number" class="mono" id="bImgCustomW" value="1536" min="256" max="6144" step="32" oninput="syncCustomSize('image','w',this.value)" onchange="syncCustomSize('image','w',this.value,{align:true})" />
+              <span class="sub mono">×</span>
+              <input type="number" class="mono" id="bImgCustomH" value="2720" min="256" max="6144" step="32" oninput="syncCustomSize('image','h',this.value)" onchange="syncCustomSize('image','h',this.value,{align:true})" />
+              <button type="button" class="btn btn-sm" onclick="flipCustomSize('image')" title="横竖宽高对调">⇄</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+            <span class="sub mono" id="bImgCustomSizeLbl">1536x2720 · 4.18MP</span>
           </div>
         </div>
         <div>
@@ -1909,6 +1954,7 @@
                 <option value="4:3">4:3</option>
                 <option value="3:4">3:4</option>
                 <option value="1:1">1:1</option>
+                <option value="custom">自定义分辨率 (W×H)...</option>
               </select>
             </div>
             <div>
@@ -1938,6 +1984,20 @@
                 <option value="120">120s (2878f)</option>
                 <option value="custom">自定义秒数 (如 2.5)...</option>
               </select>
+            </div>
+          </div>
+          <div class="g2 hidden" id="pVidCustomSizeRow">
+            <div>
+              <div class="lbl">自定义宽高 (32px对齐)</div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="number" class="mono" id="pVidCustomW" value="1280" min="256" max="2560" step="32" oninput="syncCustomSize('video','w',this.value)" onchange="syncCustomSize('video','w',this.value,{align:true})" />
+                <span class="sub mono">×</span>
+                <input type="number" class="mono" id="pVidCustomH" value="736" min="256" max="2560" step="32" oninput="syncCustomSize('video','h',this.value)" onchange="syncCustomSize('video','h',this.value,{align:true})" />
+                <button type="button" class="btn btn-sm" onclick="flipCustomSize('video')" title="横竖宽高对调">⇄</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+              <span class="sub mono" id="pVidCustomSizeLbl">1280x736 · 0.94MP</span>
             </div>
           </div>
           <div class="g2 hidden" id="pVidCustomSecRow">
@@ -2381,6 +2441,7 @@
                 <option value="3:4">3:4</option>
                 <option value="4:3">4:3</option>
                 <option value="1:1">1:1</option>
+                <option value="custom">自定义分辨率 (W×H)...</option>
               </select>
             </div>
             <div>
@@ -2401,10 +2462,24 @@
               <select id="pSwapDur" onchange="syncSwapField('dur', this.value)">
                 <option value="preview_5s">5 秒试片</option>
                 <option value="full">完整原片 (不限时长)</option>
-              </select>
+            </select>
+          </div>
+        </div>
+        <div class="g2 hidden" id="pSwapCustomSizeRow">
+          <div>
+            <div class="lbl">自定义宽高 (32px对齐)</div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="number" class="mono" id="pSwapCustomW" value="736" min="256" max="2560" step="32" oninput="syncCustomSize('swap','w',this.value)" onchange="syncCustomSize('swap','w',this.value,{align:true})" />
+              <span class="sub mono">×</span>
+              <input type="number" class="mono" id="pSwapCustomH" value="1312" min="256" max="2560" step="32" oninput="syncCustomSize('swap','h',this.value)" onchange="syncCustomSize('swap','h',this.value,{align:true})" />
+              <button type="button" class="btn btn-sm" onclick="flipCustomSize('swap')" title="横竖宽高对调">⇄</button>
             </div>
           </div>
-          <div class="g3">
+          <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+            <span class="sub mono" id="pSwapCustomSizeLbl">736x1312 · 0.97MP</span>
+          </div>
+        </div>
+        <div class="g3">
             <div><div class="lbl">试片起始秒</div><input type="number" class="mono" id="pSwapStart" value="4.0" step="0.5" min="0" oninput="syncSwapField('start', this.value)" /></div>
             <div>
               <div class="lbl">引导视频精细度</div>
@@ -2697,6 +2772,7 @@
                 <option value="16:9">16:9 宽幅</option>
                 <option value="21:9">21:9 超宽</option>
                 <option value="1:1">1:1 方形</option>
+                <option value="custom">自定义分辨率 (W×H)...</option>
               </select>
             </div>
             <div>
@@ -2710,6 +2786,20 @@
             <div>
               <div class="lbl">步数 (0=原生6步)</div>
               <input type="number" class="mono" id="piSteps" value="0" min="0" max="50" oninput="updateCli()" />
+            </div>
+          </div>
+          <div class="g2 hidden" id="pImgCustomSizeRow">
+            <div>
+              <div class="lbl">自定义宽高 (32px对齐)</div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="number" class="mono" id="pImgCustomW" value="1536" min="256" max="6144" step="32" oninput="syncCustomSize('image','w',this.value)" onchange="syncCustomSize('image','w',this.value,{align:true})" />
+                <span class="sub mono">×</span>
+                <input type="number" class="mono" id="pImgCustomH" value="2720" min="256" max="6144" step="32" oninput="syncCustomSize('image','h',this.value)" onchange="syncCustomSize('image','h',this.value,{align:true})" />
+                <button type="button" class="btn btn-sm" onclick="flipCustomSize('image')" title="横竖宽高对调">⇄</button>
+              </div>
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
+              <span class="sub mono" id="pImgCustomSizeLbl">1536x2720 · 4.18MP</span>
             </div>
           </div>
           <div class="g3">
@@ -3191,6 +3281,18 @@
         <div class="sub" id="mgrDirectoryScanResult" role="status"></div>
         <div class="pill-row" id="mgrDrivesRow"></div>
       </div>
+      <div style="border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:var(--soft);display:flex;flex-direction:column;gap:8px;">
+        <div class="lbl" style="margin:0;">
+          <span>附加模型目录（只读扩展扫描）</span>
+          <span class="sub">同时扫描多盘模型目录，只读不复制不改原目录</span>
+        </div>
+        <div style="display:flex;gap:7px;">
+          <input type="text" id="mgrExtraDirInput" placeholder="输入或浏览附加模型目录（如 E:\AI\ComfyUI\models）" style="flex:1;background:var(--surface);" />
+          <button type="button" class="btn btn-sm" onclick="browseFolder('mgrExtraDirInput')">浏览</button>
+          <button type="button" class="btn btn-sm btn-blue" onclick="addExtraModelDir('mgrExtraDirInput')">添加目录</button>
+        </div>
+        <div id="mgrExtraDirsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
 
       <!-- 4 Playstyle Cards (2x2) -->
       <div>
@@ -3328,6 +3430,18 @@
           <span>允许只读复用 ComfyUI 目录已有 H3 模型 (<code class="mono">COMFYUI_MODELS</code>)</span>
           <label class="sw"><input type="checkbox" id="cfgComfyFallback" checked /><span class="sw-bg"></span></label>
         </div>
+        <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft);display:flex;flex-direction:column;gap:7px;">
+          <div class="lbl" style="margin:0;">
+            <span>附加模型目录（只读扩展扫描）</span>
+            <span class="sub">独立于 ComfyUI 开关，始终参与扫描与读取</span>
+          </div>
+          <div style="display:flex;gap:7px;">
+            <input type="text" id="cfgExtraDirInput" placeholder="添加附加模型目录路径" style="flex:1;background:var(--surface);" />
+            <button type="button" class="btn btn-sm" onclick="browseFolder('cfgExtraDirInput')">浏览</button>
+            <button type="button" class="btn btn-sm btn-blue" onclick="addExtraModelDir('cfgExtraDirInput')">添加目录</button>
+          </div>
+          <div id="cfgExtraDirsList" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
         <div class="g2" style="align-items:start;">
           <div>
             <div class="lbl">
@@ -3426,6 +3540,19 @@
             </select>
           </div>
         </div>
+      </div>
+      <div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft);display:flex;flex-direction:column;gap:8px;">
+        <div class="lbl" style="margin:0;">
+          <span>素材与输出存储去重 (SHA-256)</span>
+          <span class="sub">上传自动复用同哈希文件；可清理历史重复副本（排队任务文件受保护）</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:7px;">
+          <button type="button" class="btn btn-sm" onclick="scanStorageDuplicates()">扫描重复文件</button>
+          <button type="button" class="btn btn-sm btn-blue" onclick="runStorageDedup('uploads')">清理重复上传素材</button>
+          <button type="button" class="btn btn-sm" onclick="runStorageDedup('outputs')">清理重复生成结果</button>
+          <button type="button" class="btn btn-sm" onclick="runStorageDedup('all')">全部一键去重</button>
+        </div>
+        <div class="sub mono" id="cfgDedupStatus" role="status">点击“扫描重复文件”查看可释放空间</div>
       </div>
       </div>
 
@@ -3825,7 +3952,7 @@ const state = {
     extraRefs: [], refmods: [], maskPath: '', maskName: '',
     pins: '', keyframeUntil: 0.9,
     target: '', roleDesc: '', charType: 'realistic', isTurnaround: false, blurMode: 'none',
-    aspect: 'auto', mp: '0.98', durMode: 'preview_5s', startSec: 4.0,
+    aspect: 'auto', mp: '0.98', customW: 736, customH: 1312, durMode: 'preview_5s', startSec: 4.0,
     lora: 'auto', loraStr: 1.0, extraLoras: [], customPrompt: '',
     upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
     upscalerDetail: 1.0, upscalerInterval: 15, upscalerColorFix: 'lab', upscalerTile: 0, lastUpscaler: 'relayvsr',
@@ -3846,7 +3973,7 @@ const state = {
     shotsFollowFirst: true,
     shotsSplitExport: false,
     shots: [{ prompt: '', seconds: 5, chain: true }, { prompt: '', seconds: 5, chain: true }],
-    prompt: '', aspect: '16:9', mp: '0.98', seconds: 5, durCustomMode: false,
+    prompt: '', aspect: '16:9', mp: '0.98', customW: 1280, customH: 736, seconds: 5, durCustomMode: false,
     audioMode: 'generate', lora: 'auto', loraStr: 1.0, extraLoras: [],
     upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
     upscalerDetail: 1.0, upscalerInterval: 15, upscalerColorFix: 'lab', upscalerTile: 0, lastUpscaler: 'relayvsr',
@@ -3860,7 +3987,7 @@ const state = {
     maskPath: '', maskUrl: '', maskName: '',
     maskInvert: false, maskGrow: 0, maskFeather: 12, denoise: 0.75, diffDiffusion: 'auto', facefix: false,
     refmods: [],
-    prompt: '', aspect: '9:16', mp: '4mp', lora: 'none', loraStr: 0.8, extraLoras: [],
+    prompt: '', aspect: '9:16', mp: '4mp', customW: 1536, customH: 2720, lora: 'none', loraStr: 0.8, extraLoras: [],
     upscaler: 'off', upscalerScale: 2, upscalerQuant: 'int8',
     upscalerDetail: 1.0, upscalerInterval: 15, upscalerColorFix: 'lab', upscalerTile: 0, lastUpscaler: 'relayvsr',
     outName: '', batchCount: 1, batchSeedMode: 'random'
@@ -3911,6 +4038,94 @@ function getVideoSize(asp, mp) {
 }
 function getImageSize(asp, mp) {
   return IMAGE_SIZES[`${asp}|${mp}`] || '1536x2720';
+}
+function align32Js(v, minSide = 256, maxSide = 2560) {
+  const n = Number(v);
+  const clamped = Math.max(minSide, Math.min(maxSide, Number.isFinite(n) ? n : minSide));
+  const maxAl = Math.max(minSide, Math.floor(maxSide / 32) * 32);
+  return Math.min(maxAl, Math.max(minSide, Math.round(clamped / 32) * 32));
+}
+function _parseSizePairJs(rawSize, maxSide = 2560) {
+  const m = String(rawSize || '').trim().match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i);
+  if (!m) return null;
+  return [align32Js(m[1], 256, maxSide), align32Js(m[2], 256, maxSide)];
+}
+function getActiveCanvasSize(kind) {
+  const st = state[kind] || {};
+  const maxSide = kind === 'image' ? 6144 : 2560;
+  if (st.aspect === 'custom') {
+    const defW = kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736);
+    const defH = kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312);
+    return `${align32Js(st.customW ?? defW, 256, maxSide)}x${align32Js(st.customH ?? defH, 256, maxSide)}`;
+  }
+  if (kind === 'image') return getImageSize(st.aspect || '9:16', st.mp || '4mp');
+  if (kind === 'video') return getVideoSize(st.aspect || '16:9', st.mp || '0.98');
+  const aspShow = st.aspect === 'auto' ? (st.vidMeta?.suggested_aspect || '9:16') : (st.aspect || '9:16');
+  return getVideoSize(aspShow, st.mp || '0.98');
+}
+function _refreshCustomSizeUi(kind) {
+  const st = state[kind] || {};
+  const isCustom = st.aspect === 'custom';
+  const maxSide = kind === 'image' ? 6144 : 2560;
+  const wVal = align32Js(st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736)), 256, maxSide);
+  const hVal = align32Js(st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312)), 256, maxSide);
+  const mpTxt = ((wVal * hVal) / 1000000).toFixed(2);
+  const map = {
+    swap: { rows: ['bSwapCustomSizeRow', 'pSwapCustomSizeRow'], w: ['bSwapCustomW', 'pSwapCustomW'], h: ['bSwapCustomH', 'pSwapCustomH'], lbls: ['bSwapCustomSizeLbl', 'pSwapCustomSizeLbl'] },
+    video: { rows: ['bVidCustomSizeRow', 'pVidCustomSizeRow'], w: ['bVidCustomW', 'pVidCustomW'], h: ['bVidCustomH', 'pVidCustomH'], lbls: ['bVidCustomSizeLbl', 'pVidCustomSizeLbl'] },
+    image: { rows: ['bImgCustomSizeRow', 'pImgCustomSizeRow'], w: ['bImgCustomW', 'pImgCustomW'], h: ['bImgCustomH', 'pImgCustomH'], lbls: ['bImgCustomSizeLbl', 'pImgCustomSizeLbl'] }
+  }[kind];
+  if (!map) return;
+  map.rows.forEach(id => document.getElementById(id)?.classList.toggle('hidden', !isCustom));
+  map.w.forEach(id => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = wVal; });
+  map.h.forEach(id => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = hVal; });
+  map.lbls.forEach(id => { const el = document.getElementById(id); if (el) el.textContent = `${wVal}x${hVal} · ${mpTxt}MP`; });
+}
+function syncCustomSize(kind, axis, rawVal, opts = {}) {
+  const st = state[kind];
+  if (!st) return;
+  const maxSide = kind === 'image' ? 6144 : 2560;
+  const parsed = Number(rawVal);
+  if (Number.isFinite(parsed) && (parsed >= 256 || opts.align)) {
+    const aligned = align32Js(parsed, 256, maxSide);
+    if (axis === 'w') st.customW = aligned;
+    else st.customH = aligned;
+  }
+  const curW = st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736));
+  const curH = st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312));
+  if (opts.align) {
+    st.customW = align32Js(curW, 256, maxSide);
+    st.customH = align32Js(curH, 256, maxSide);
+    const ids = kind === 'swap'
+      ? (axis === 'w' ? ['bSwapCustomW', 'pSwapCustomW'] : ['bSwapCustomH', 'pSwapCustomH'])
+      : (kind === 'video'
+        ? (axis === 'w' ? ['bVidCustomW', 'pVidCustomW'] : ['bVidCustomH', 'pVidCustomH'])
+        : (axis === 'w' ? ['bImgCustomW', 'pImgCustomW'] : ['bImgCustomH', 'pImgCustomH']));
+    ids.forEach(id => { const el = document.getElementById(id); if (el) el.value = axis === 'w' ? st.customW : st.customH; });
+  }
+  _refreshCustomSizeUi(kind);
+  if (!opts.silent) {
+    if (kind === 'swap') syncSwapField('customSize', null);
+    else if (kind === 'video') syncVidField('customSize', null);
+    else if (kind === 'image') syncImgField('customSize', null);
+  }
+}
+function flipCustomSize(kind) {
+  const st = state[kind];
+  if (!st) return;
+  const maxSide = kind === 'image' ? 6144 : 2560;
+  const w = align32Js(st.customW ?? (kind === 'video' ? 1280 : (kind === 'image' ? 1536 : 736)), 256, maxSide);
+  const h = align32Js(st.customH ?? (kind === 'video' ? 736 : (kind === 'image' ? 2720 : 1312)), 256, maxSide);
+  st.customW = h;
+  st.customH = w;
+  const wIds = kind === 'swap' ? ['bSwapCustomW', 'pSwapCustomW'] : (kind === 'video' ? ['bVidCustomW', 'pVidCustomW'] : ['bImgCustomW', 'pImgCustomW']);
+  const hIds = kind === 'swap' ? ['bSwapCustomH', 'pSwapCustomH'] : (kind === 'video' ? ['bVidCustomH', 'pVidCustomH'] : ['bImgCustomH', 'pImgCustomH']);
+  wIds.forEach(id => { const el = document.getElementById(id); if (el) el.value = st.customW; });
+  hIds.forEach(id => { const el = document.getElementById(id); if (el) el.value = st.customH; });
+  _refreshCustomSizeUi(kind);
+  if (kind === 'swap') syncSwapField('customSize', null);
+  else if (kind === 'video') syncVidField('customSize', null);
+  else if (kind === 'image') syncImgField('customSize', null);
 }
 function openModal(id) {
   if (id === 'modelsModal') renderModelManager();
@@ -4713,7 +4928,7 @@ function updateStepSummaries() {
   swapMatParts.push(state.swap.vidPath ? (state.swap.vidMeta?.duration ? `原片 ${state.swap.vidMeta.duration}s` : '原视频 ✓') : '缺原视频');
   if (state.swap.extraRefs?.length) swapMatParts.push(`+${state.swap.extraRefs.length}图`);
   setCardSummary('ps-2', swapMatParts.join(' · '));
-  setCardSummary('ps-3', `${state.swap.aspect || 'auto'} · ${state.swap.mp || '0.5'}MP · ${state.swap.durMode === 'preview_5s' ? '5s试片' : '全长'}`);
+  setCardSummary('ps-3', `${state.swap.aspect === 'custom' ? getActiveCanvasSize('swap') : (state.swap.aspect || 'auto')} · ${state.swap.aspect === 'custom' ? '自定义' : (state.swap.mp || '0.5') + 'MP'} · ${state.swap.durMode === 'preview_5s' ? '5s试片' : '全长'}`);
   const swUp = _calcUpscaledSizeLabel('swap');
   setCardSummary('ps-4', swUp.enabled ? `${swUp.engLabel} ${swUp.scale}× → ${swUp.outSize}` : `关闭 · ${swUp.baseSize}`);
 
@@ -4733,8 +4948,8 @@ function updateStepSummaries() {
   else vidParts.push(state.video.singlePath ? '单图 ✓' : '纯文生');
   if (state.video.submode !== 'shots') vidParts.push(state.video.prompt?.trim() ? '提示词 ✓' : '待写词');
   setCardSummary('pv-2', vidParts.join(' · '));
-  const vSize = VIDEO_SIZES[state.video.mp]?.[state.video.aspect] || '';
-  setCardSummary('pv-3', `${vSize ? vSize + ' · ' : ''}${state.video.mp}MP · ${state.video.seconds}s`);
+  const vSize = getActiveCanvasSize('video');
+  setCardSummary('pv-3', `${vSize ? vSize + ' · ' : ''}${state.video.aspect === 'custom' ? '自定义' : state.video.mp + 'MP'} · ${state.video.seconds}s`);
   const pvSamp = document.getElementById('pvSampler')?.value || 'auto';
   const pvSteps = Number(document.getElementById('pvSteps')?.value || 0);
   const pvKnotsRaw = (document.getElementById('pvKnots')?.value || '').trim();
@@ -4750,8 +4965,8 @@ function updateStepSummaries() {
   setCardSummary('pi-1', piCkpt === 'auto' ? 'H3-Image · Auto' : piCkpt.slice(0, 22));
   const imgRefsCnt = (state.image.refs || []).length;
   setCardSummary('pi-2', `${imgRefsCnt ? `参考 ${imgRefsCnt}图 · ` : ''}${state.image.prompt?.trim() ? '提示词 ✓' : '待写词'}`);
-  const iSize = IMAGE_SIZES[`${state.image.aspect}|${state.image.mp}`] || '';
-  setCardSummary('pi-3', `${iSize ? iSize + ' · ' : ''}${(state.image.mp || '4mp').toUpperCase()}`);
+  const iSize = getActiveCanvasSize('image');
+  setCardSummary('pi-3', `${iSize ? iSize + ' · ' : ''}${state.image.aspect === 'custom' ? '自定义' : (state.image.mp || '4mp').toUpperCase()}`);
   const imgUp = _calcUpscaledSizeLabel('image');
   setCardSummary('pi-4', imgUp.enabled ? `${imgUp.engLabel} ${imgUp.scale}× → ${imgUp.outSize}` : `关闭 · ${imgUp.baseSize}`);
 
@@ -4913,11 +5128,12 @@ function setSwapEngine(eng, opts = {}) {
   }
 
   const aspShow = state.swap.aspect === 'auto' ? (state.swap.vidMeta?.suggested_aspect || '9:16') : state.swap.aspect;
-  const px = getVideoSize(aspShow, state.swap.mp);
+  const px = getActiveCanvasSize('swap');
   const bPx = document.getElementById('bSwapPxLbl');
   const pPx = document.getElementById('pSwapSizePill');
   if (bPx) bPx.textContent = px;
-  if (pPx) pPx.textContent = `${state.swap.aspect === 'auto' ? '自动(' + aspShow + ')' : aspShow} · ${px}`;
+  if (pPx) pPx.textContent = `${state.swap.aspect === 'auto' ? '自动(' + aspShow + ')' : (state.swap.aspect === 'custom' ? '自定义' : aspShow)} · ${px}`;
+  _refreshCustomSizeUi('swap');
 
   renderSwapDrops();
   renderSwapExtraList();
@@ -4989,9 +5205,10 @@ function syncSwapField(field, val) {
   }
 
   const aspShow = state.swap.aspect === 'auto' ? (state.swap.vidMeta?.suggested_aspect || '9:16') : state.swap.aspect;
-  const px = getVideoSize(aspShow, state.swap.mp);
+  const px = getActiveCanvasSize('swap');
   document.getElementById('bSwapPxLbl').textContent = px;
-  document.getElementById('pSwapSizePill').textContent = `${state.swap.aspect === 'auto' ? '自动(' + aspShow + ')' : aspShow} · ${px}`;
+  document.getElementById('pSwapSizePill').textContent = `${state.swap.aspect === 'auto' ? '自动(' + aspShow + ')' : (state.swap.aspect === 'custom' ? '自定义' : aspShow)} · ${px}`;
+  _refreshCustomSizeUi('swap');
   updateSwapPinsHint();
   updateSwapCustomPreview();
   _refreshChainedUpscaleUi('swap');
@@ -5798,14 +6015,15 @@ function syncVidField(field, val, opts = {}) {
   }
   if (field === 'loraStr') { state.video.loraStr = numOr(val, 1.0); document.getElementById('bVidLoraStr').value = val; document.getElementById('pvLoraStr').value = val; }
 
-  const sz = getVideoSize(state.video.aspect, state.video.mp);
+  const sz = getActiveCanvasSize('video');
   const f = secToFrames(state.video.seconds);
   const realSec = (f / 24).toFixed(2);
   document.getElementById('bVidSizePill').textContent = `${sz} · ${f}f (${realSec}s)`;
   const bSnap = document.getElementById('bVidCustomSnapLbl');
   if (bSnap) bSnap.textContent = `→ ${f}f (${realSec}s)`;
-  document.getElementById('pvGeoInfo').textContent = `${sz} · ${state.video.mp}MP · ${f} 帧 (${realSec}s)`;
+  document.getElementById('pvGeoInfo').textContent = `${sz} · ${state.video.aspect === 'custom' ? '自定义' : state.video.mp + 'MP'} · ${f} 帧 (${realSec}s)`;
   document.getElementById('pVidCustomFramesLbl').textContent = `目标 ${state.video.seconds}s → 贴合最近 17k+5 网格：${f} 帧 (实际 ${realSec}s)`;
+  _refreshCustomSizeUi('video');
   _refreshChainedUpscaleUi('video');
   schedulePreview();
 }
@@ -5822,24 +6040,17 @@ function syncImgField(field, val) {
   }
   if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); document.getElementById('bImgLoraStr').value = val; document.getElementById('piLoraStr').value = val; }
 
-  const sz = getImageSize(state.image.aspect, state.image.mp);
+  const sz = getActiveCanvasSize('image');
   document.getElementById('bImgSizePill').textContent = sz;
-  document.getElementById('pImgSizePill').textContent = `${state.image.aspect} · ${state.image.mp.toUpperCase()} (${sz})`;
+  document.getElementById('pImgSizePill').textContent = `${state.image.aspect === 'custom' ? '自定义' : `${state.image.aspect} · ${state.image.mp.toUpperCase()}`} (${sz})`;
+  _refreshCustomSizeUi('image');
   _refreshChainedUpscaleUi('image');
   schedulePreview();
 }
 
 function _calcUpscaledSizeLabel(kind) {
   const st = state[kind] || {};
-  let baseSize = '1312x736';
-  if (kind === 'swap') {
-    const aspShow = st.aspect === 'auto' ? (st.vidMeta?.suggested_aspect || '9:16') : st.aspect;
-    baseSize = getVideoSize(aspShow, st.mp || '0.98');
-  } else if (kind === 'video') {
-    baseSize = getVideoSize(st.aspect || '16:9', st.mp || '0.98');
-  } else if (kind === 'image') {
-    baseSize = getImageSize(st.aspect || '9:16', st.mp || '4mp');
-  }
+  const baseSize = getActiveCanvasSize(kind);
   const up = String(st.upscaler || 'off').trim();
   const low = up.toLowerCase();
   const enabled = !!up && low !== 'off' && low !== 'none';
@@ -6283,12 +6494,12 @@ function applySuggestedMediaAspect(kind, meta, fallbackUrl = '') {
   const applyAsp = (asp, w, h) => {
     if (!asp) return;
     if (kind === 'video') {
-      if (state.video.aspect !== asp) {
+      if (state.video.aspect !== 'custom' && state.video.aspect !== asp) {
         syncVidField('aspect', asp);
         toast(`已按素材尺寸${w && h ? ` (${w}×${h})` : ''} 自动切换视频比例为 ${asp}`);
       }
     } else if (kind === 'image') {
-      if (state.image.aspect !== asp) syncImgField('aspect', asp);
+      if (state.image.aspect !== 'custom' && state.image.aspect !== asp) syncImgField('aspect', asp);
     }
   };
   if (meta && meta.probed && meta.suggested_aspect) {
@@ -7656,6 +7867,10 @@ function applyRecipe(id, opts = {}) {
     if ([...teSel.options].some(o => o.value === p.text_encoder)) teSel.value = p.text_encoder;
   }
   if (!opts.preserveCanvas) {
+    if (p.size) {
+      const pair = _parseSizePairJs(p.size, 2560);
+      if (pair) { state.video.customW = pair[0]; state.video.customH = pair[1]; }
+    }
     if (p.aspect) syncVidField('aspect', p.aspect);
     if (p.mp) syncVidField('mp', p.mp);
     if (p.seconds) {
@@ -7700,7 +7915,8 @@ async function saveCurrentAsRecipe() {
     window_mode: document.getElementById('pvWinMode').value,
     text_encoder: document.getElementById('pvTextEnc').value,
     expert_override: !!expertOverride,
-    aspect: state.video.aspect, mp: state.video.mp, seconds: state.video.seconds
+    aspect: state.video.aspect, mp: state.video.mp, seconds: state.video.seconds,
+    size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : ''
   };
   try {
     const res = await apiJson('/api/recipes', { method: 'POST', body: JSON.stringify({ name: name.trim(), params }) });
@@ -7843,6 +8059,7 @@ function buildTaskPayload(forSubmit = false) {
       start_sec: state.swap.startSec,
       aspect: state.swap.aspect,
       mp: state.swap.mp,
+      size: state.swap.aspect === 'custom' ? getActiveCanvasSize('swap') : 'auto',
       steps: isPro ? Math.round(numOr(document.getElementById('psSteps').value, 0)) : 0,
       spark_mode: isPro ? (document.getElementById('psSpark')?.value || 'auto') : 'auto',
       window_mode: isPro ? (document.getElementById('psWinMode')?.value || 'auto') : 'auto',
@@ -7968,6 +8185,7 @@ function buildTaskPayload(forSubmit = false) {
       shots_split_export: !!state.video.shotsSplitExport,
       aspect: state.video.aspect,
       mp: state.video.mp,
+      size: state.video.aspect === 'custom' ? getActiveCanvasSize('video') : '',
       seconds: state.video.seconds,
       sampler: carrySampling ? document.getElementById('pvSampler').value : 'auto',
       steps: carrySampling ? Math.round(numOr(document.getElementById('pvSteps').value, 0)) : 0,
@@ -8013,6 +8231,7 @@ function buildTaskPayload(forSubmit = false) {
     keep_raw_prompt: isPro ? document.getElementById('piKeepRaw').checked : false,
     aspect: state.image.aspect,
     megapixels: state.image.mp,
+    size: state.image.aspect === 'custom' ? getActiveCanvasSize('image') : '',
     ref_images: state.image.refs.map(x => x.path),
     canvas_path: isImgInpaint ? state.image.canvasPath : '',
     mask_path: isImgInpaint ? state.image.maskPath : '',
@@ -8148,6 +8367,11 @@ async function applyFixPatch(patch) {
     if (patch.window_overlap != null) document.getElementById('pvWinO').value = patch.window_overlap;
     if (patch.window_blend != null) document.getElementById('pvWinBlend').value = patch.window_blend;
     if (patch.denoise != null) syncInpaintField('video', 'denoise', patch.denoise);
+    if (patch.aspect != null) syncVidField('aspect', patch.aspect);
+    if (patch.size != null) {
+      const pair = _parseSizePairJs(patch.size, 2560);
+      if (pair) { state.video.customW = pair[0]; state.video.customH = pair[1]; syncVidField('aspect', 'custom'); }
+    }
     if (patch.mp != null) syncVidField('mp', patch.mp);
     if (patch.seconds != null) {
       const s = String(patch.seconds);
@@ -8218,6 +8442,11 @@ async function applyFixPatch(patch) {
     if (patch.window_frames != null) document.getElementById('psWinF').value = patch.window_frames;
     if (patch.window_overlap != null) document.getElementById('psWinO').value = patch.window_overlap;
     if (patch.window_blend != null) { const wbEl = document.getElementById('psWinBlend'); if (wbEl) wbEl.value = patch.window_blend; }
+    if (patch.aspect != null) syncSwapField('aspect', patch.aspect);
+    if (patch.size != null) {
+      const pair = _parseSizePairJs(patch.size, 2560);
+      if (pair) { state.swap.customW = pair[0]; state.swap.customH = pair[1]; syncSwapField('aspect', 'custom'); }
+    }
     if (patch.mp != null) syncSwapField('mp', patch.mp);
     if (patch.upscaler != null) syncChainedUpscale('swap', 'upscaler', patch.upscaler);
     if (patch.upscaler_scale != null) syncChainedUpscale('swap', 'scale', patch.upscaler_scale);
@@ -8228,6 +8457,11 @@ async function applyFixPatch(patch) {
     if (patch.upscaler_tile != null) syncChainedUpscale('swap', 'tile', patch.upscaler_tile);
     if (patch.extra_args != null) document.getElementById('psExtra').value = patch.extra_args;
   } else {
+    if (patch.aspect != null) syncImgField('aspect', patch.aspect);
+    if (patch.size != null) {
+      const pair = _parseSizePairJs(patch.size, 6144);
+      if (pair) { state.image.customW = pair[0]; state.image.customH = pair[1]; syncImgField('aspect', 'custom'); }
+    }
     if (patch.checkpoint != null) document.getElementById('piCkpt').value = patch.checkpoint;
     if (patch.denoise != null) syncInpaintField('image', 'denoise', patch.denoise);
     if (patch.facefix != null) syncInpaintField('image', 'facefix', !!patch.facefix);
@@ -9411,6 +9645,10 @@ function applyMetaParamsToWorkspace(kind, p) {
     state.video.refmods = _normalizeRefmodItems(p.refmods || []);
     renderRefmodLists('video');
     if (p.prompt != null) syncVidField('prompt', p.prompt);
+    if (p.size) {
+      const pair = _parseSizePairJs(p.size, 2560);
+      if (pair) { state.video.customW = pair[0]; state.video.customH = pair[1]; }
+    }
     if (p.aspect) syncVidField('aspect', p.aspect);
     if (p.mp) syncVidField('mp', p.mp);
     if (p.seconds) {
@@ -9502,6 +9740,10 @@ function applyMetaParamsToWorkspace(kind, p) {
     state.image.refmods = _normalizeRefmodItems(p.refmods || []);
     renderRefmodLists('image');
     if (p.prompt != null) syncImgField('prompt', p.prompt);
+    if (p.size) {
+      const pair = _parseSizePairJs(p.size, 6144);
+      if (pair) { state.image.customW = pair[0]; state.image.customH = pair[1]; }
+    }
     if (p.aspect) syncImgField('aspect', p.aspect);
     if (p.megapixels) syncImgField('mp', p.megapixels);
     if (p.keep_raw_prompt != null) document.getElementById('piKeepRaw').checked = !!p.keep_raw_prompt;
@@ -9558,6 +9800,10 @@ function applyMetaParamsToWorkspace(kind, p) {
     if (p.custom_prompt != null) syncSwapField('customPrompt', p.custom_prompt);
     if (p.pins != null) syncSwapField('pins', p.pins);
     if (p.keyframe_until != null) syncSwapField('keyframeUntil', p.keyframe_until);
+    if (p.size) {
+      const pair = _parseSizePairJs(p.size, 2560);
+      if (pair) { state.swap.customW = pair[0]; state.swap.customH = pair[1]; }
+    }
     if (p.aspect) syncSwapField('aspect', p.aspect);
     if (p.mp) syncSwapField('mp', p.mp);
     if (p.duration_mode) syncSwapField('dur', p.duration_mode);
@@ -10346,6 +10592,7 @@ function renderModelManager() {
   document.getElementById('mgrDrivesRow').innerHTML = (env.drives || []).map(d =>
     `<button class="pill" onclick="document.getElementById('mgrDirInput').value='${esc(d.default_dir.replace(/\\/g,'\\\\'))}'">${esc(d.drive)} 剩余 ${d.free_gb}G</button>`
   ).join('');
+  renderExtraModelDirs();
 
   // Resolve exact catalog IDs for current precision & playstyles (v0.5.11+ unlocks NVFP4-AWQ on Ampere/Ada sm_86+)
   const download = modelDownloadTask || appStatus?.task;
@@ -10515,6 +10762,100 @@ async function scanModelDirectory() {
       renderModelManager();
     }
   } catch (err) { result.textContent = '扫描失败：' + err.message; }
+}
+
+function renderExtraModelDirs() {
+  const dirs = Array.isArray(appStatus?.config?.extra_models_dirs) ? appStatus.config.extra_models_dirs : [];
+  const summaryMap = new Map((appStatus?.models?.extra_roots_summary || []).map(item => [String(item.path || '').toLowerCase(), item]));
+  const rowsHtml = dirs.length
+    ? dirs.map((dirPath, idx) => {
+      const info = summaryMap.get(String(dirPath || '').toLowerCase());
+      const badge = info && info.exists === false
+        ? `<span class="badge b-red">目录不存在</span>`
+        : (info ? `<span class="badge b-green" data-i18n-skip>${info.installed_count ?? 0} 项 / ${info.checkpoint_count ?? 0} 主模型</span>` : '');
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--line);">
+        <span class="mono sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;" data-i18n-skip title="${esc(dirPath)}">${esc(dirPath)}</span>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">${badge}<button type="button" class="btn btn-sm" onclick="removeExtraModelDir(${idx})">移除</button></div>
+      </div>`;
+    }).join('')
+    : `<div class="sub">尚未添加附加模型目录</div>`;
+  ['mgrExtraDirsList', 'cfgExtraDirsList'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = rowsHtml;
+  });
+}
+
+async function addExtraModelDir(inputId = 'mgrExtraDirInput') {
+  const inp = document.getElementById(inputId);
+  const raw = String(inp?.value || '').trim();
+  if (!raw) return toast('请先输入或选择文件夹路径');
+  const cur = Array.isArray(appStatus?.config?.extra_models_dirs) ? [...appStatus.config.extra_models_dirs] : [];
+  try {
+    await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ extra_models_dirs: [...cur, raw] }) });
+    if (inp) inp.value = '';
+    await loadStatus();
+    renderModelManager();
+    renderExtraModelDirs();
+    schedulePreview(true);
+    toast('已添加附加模型目录（只读扫描已生效）');
+  } catch (err) { toast(err.message); }
+}
+
+async function removeExtraModelDir(idx) {
+  const cur = Array.isArray(appStatus?.config?.extra_models_dirs) ? [...appStatus.config.extra_models_dirs] : [];
+  if (idx < 0 || idx >= cur.length) return;
+  cur.splice(idx, 1);
+  try {
+    await apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ extra_models_dirs: cur }) });
+    await loadStatus();
+    renderModelManager();
+    renderExtraModelDirs();
+    schedulePreview(true);
+    toast('已移除附加模型目录');
+  } catch (err) { toast(err.message); }
+}
+
+function _fmtBytesMb(bytesVal) {
+  return `${(Math.max(0, Number(bytesVal) || 0) / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function scanStorageDuplicates() {
+  const stEl = document.getElementById('cfgDedupStatus');
+  if (stEl) stEl.textContent = '正在扫描存储重复文件…';
+  try {
+    const res = await apiJson('/api/storage/duplicates?scope=all');
+    if (stEl) {
+      stEl.textContent = (res.total_duplicates || 0) === 0
+        ? '未发现重复文件（当前存储已精简）'
+        : `上传素材重复 ${res.uploads_duplicates || 0} 项 (${_fmtBytesMb(res.uploads_reclaim_bytes)}) · 生成结果重复 ${res.outputs_duplicates || 0} 项 (${_fmtBytesMb(res.outputs_reclaim_bytes)}) · 共可释放 ${_fmtBytesMb(res.total_reclaim_bytes)}`;
+    }
+  } catch (err) {
+    if (stEl) stEl.textContent = '扫描失败：' + err.message;
+  }
+}
+
+async function runStorageDedup(scope = 'uploads') {
+  if ((scope === 'outputs' || scope === 'all') && typeof confirm === 'function') {
+    if (!confirm(I18n.text('仅删除内容哈希完全一致的重复副本，并保留首份及队列占用中文件。确定继续？'))) return;
+  }
+  const stEl = document.getElementById('cfgDedupStatus');
+  if (stEl) stEl.textContent = '正在清理重复文件…';
+  try {
+    const res = await apiJson('/api/storage/deduplicate', {
+      method: 'POST',
+      body: JSON.stringify({ scope, dry_run: false })
+    });
+    const skippedTxt = res.skipped_active ? `（跳过 ${res.skipped_active} 个排队占用文件）` : '';
+    const msg = `已清理 ${res.deleted_count || 0} 个重复文件，释放 ${_fmtBytesMb(res.freed_bytes)}${skippedTxt}`;
+    if (stEl) stEl.textContent = msg;
+    if ((scope === 'outputs' || scope === 'all') && (res.deleted_count || 0) > 0 && typeof loadGallery === 'function') {
+      loadGallery();
+    }
+    toast(msg);
+  } catch (err) {
+    if (stEl) stEl.textContent = '清理失败：' + err.message;
+    toast(err.message);
+  }
 }
 
 async function downloadSelectedBundle() {
@@ -10732,6 +11073,7 @@ function fillSettingsModal() {
   if (glEl) glEl.value = String(c.gpu_limit || 0);
   const cfEl = document.getElementById('cfgComfyFallback');
   if (cfEl) cfEl.checked = c.comfyui_fallback !== false;
+  renderExtraModelDirs();
   const ffSt = document.getElementById('cfgFfmpegStatus');
   if (ffSt) {
     ffSt.textContent = env.ffmpeg_ok
