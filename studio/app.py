@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Tela Studio v0.4.11 — Visual Workbench & Production Backend for sfumato-ai/tela."""
+"""Tela Studio v0.4.12 — Visual Workbench & Production Backend for sfumato-ai/tela."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ from studio.mcp_server import (
     resolve_opaque_media_id,
 )
 
-STUDIO_VERSION = "0.4.11"
+STUDIO_VERSION = "0.4.12"
 RECOMMENDED_TELA_VERSION = "0.5.1"
 BEST_TELA_VERSION = "0.5.19"
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")

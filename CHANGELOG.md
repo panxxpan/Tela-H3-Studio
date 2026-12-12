@@ -6,6 +6,30 @@ All notable changes to **Tela Studio** are documented in this file.
 
 ---
 
+## v0.4.12 (2026-12-12)
+
+### Community PRs (#31–#33), Extra Model Dirs (#34), Upload Dedup (#30), Custom W×H, Docked HW HUD & H3-Image Prompt Guide
+- **Community PR Integrations & Audit Fixes**:
+  - **Model Manager Calibration & Scan Separation ([PR #31](https://github.com/panxxpan/Tela-H3-Studio/pull/31), thanks [@98jinshanshan](https://github.com/98jinshanshan))**: Separated Model Manager calibration (`重新校准`) from local folder scan actions (`关联 / 扫描目录`) with dedicated clear controls and trilingual UI labels.
+  - **Per-Mode Model Readiness Strip ([PR #32](https://github.com/panxxpan/Tela-H3-Studio/pull/32), thanks [@98jinshanshan](https://github.com/98jinshanshan))**: Surfaced per-mode checkpoint/encoder/VAE readiness status right above Run & Queue actions, added download result summaries, and covered readiness validation in `tests/test_model_readiness.py`.
+  - **Swap Onion Skin Comparison Mode ([PR #33](https://github.com/panxxpan/Tela-H3-Studio/pull/33), thanks [@wangqianreally](https://github.com/wangqianreally))**: Added interactive Onion Skin overlay comparison alongside side-by-side and curtain swipe modes, with dual opacity sliders, synchronized playback controls, and trilingual localization (line-ending normalized and audited for conflict-free integration).
+- **Multi-Directory Extra Model Roots ([Issue #34](https://github.com/panxxpan/Tela-H3-Studio/issues/34), thanks [@jerryYuX](https://github.com/jerryYuX))**:
+  - Added configurable `extra_model_dirs` list in **Settings** and **Model Manager** (`POST /api/settings`) enabling read-only multi-root weight discovery across external drives and folders without duplicating or hardlinking model files.
+- **Upload SHA-256 Deduplication & Storage Cleanup ([Issue #30](https://github.com/panxxpan/Tela-H3-Studio/issues/30), thanks [@chenfanjey](https://github.com/chenfanjey))**:
+  - Added SHA-256 content-hash deduplication on uploads (`uploads/`), storage usage audit endpoints, and safe orphan-file cleanup that protects every asset referenced by active queue items or history records.
+- **Custom Output Resolution (`W × H`) Across Video, Swap & Image**:
+  - Added 32px-aligned custom `width × height` inputs across **Video**, **Character Swap**, and **Still Image** workspaces with instant `⇄` landscape/portrait flip, live MP calculation, L3 extreme-MP guards, MCP schema fields, and `.meta.json` workspace restoration.
+- **UI/UX Layout Architecture Overhaul & Community Workflow Tools** *(inspired by WeChat community workbench contributions)*:
+  - Locked sticky layout offsets (`--topbar-h`, `--rail-h`, `ResizeObserver`), centered `.task-tabs` permanently via symmetric 3-column CSS Grid, removed `.p-rail` horizontal scrollbars across Chinese & English, and added Light/Dark tinted header & active card highlights for expanded Pro pipeline modules.
+  - Added right-docked collapsible **Hardware Monitor HUD (`#hwDock`)** featuring 100% color-coded load bars (`GPU`, `VRAM`, `CPU`, `RAM` with `ok`/`warn`/`hot` heat thresholds) and `localStorage` persistence.
+  - Added task log auto-collapse on clean completion, Swap **AI Watch-Prompt (`AI 看片写词`, `/api/swap/watch-prompt`)**, video hard-cut detection (`检测切镜`, `/api/video/detect-cuts`), and **Reinhard Color Transfer (`色彩迁移`)** for Image generation.
+- **Prompt Reference Guide, H3-Image-PE Expansion & Smart Submode Templates**:
+  - Added top-bar (`#btnPromptGuideTop`) & per-card read-only collapsible **MiniMax H3 Prompt Reference Guide (`#promptGuideModal`)** with context-aware section auto-expansion and a dedicated **Chapter 7: H3-Image Still & Inpaint Prompt Rules**.
+  - Upgraded `mode="image"` AI prompt writing & polishing (`_build_h3_image_system_prompt`) to align with **MiniMax-H3-Image-PE** still-image caption rules (strictly isolated from the H3 video skill, handling pure T2I, `<Picture 1..9>` multi-ref, `inpaint`, and `--facefix`).
+  - Upgraded `fillImgTemplate()`, `fillVidTemplate()`, and added Pro Swap `结构模板` (`fillSwapTemplate()`) to generate accurate templates per submode/engine, while removing duplicate JS function definitions in `studio/static/index.html`.
+
+---
+
 ## v0.4.11 (2026-12-11)
 
 ### Official H3 Prompt Skill, GBK↔UTF-8 Fix, 21:9 Aspect, Multi-LoRA, Storyboard Split/Re-Roll, Scheduler Presets & Log Scroll Fix

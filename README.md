@@ -1,7 +1,7 @@
-# Tela Studio v0.4.11
+# Tela Studio v0.4.12
 
 [![Language: English | 简体中文 | 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#language-support--多语言支持)
-[![Release: v0.4.11](https://img.shields.io/badge/Release-v0.4.11-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Release: v0.4.12](https://img.shields.io/badge/Release-v0.4.12-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
 [![Engine: tela v0.5.19 / main](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.19%20%2F%20main-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 **English** | [简体中文](./README.zh-CN.md) | [Changelog](./CHANGELOG.md)
@@ -23,7 +23,22 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
 - See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
 
-## What's New in v0.4.11
+## What's New in v0.4.12
+
+- **Community PRs Merged & Audited ([PR #31](https://github.com/panxxpan/Tela-H3-Studio/pull/31), [#32](https://github.com/panxxpan/Tela-H3-Studio/pull/32), [#33](https://github.com/panxxpan/Tela-H3-Studio/pull/33))**:
+  - Separated Model Manager calibration vs. local folder scan controls and added per-mode **Model Readiness** indicators above Run/Queue buttons (thanks **[@98jinshanshan](https://github.com/98jinshanshan)**).
+  - Integrated Swap **Onion Skin** overlay comparison mode with dual opacity sliders and synchronized playback controls, normalized and verified across all locales (thanks **[@wangqianreally](https://github.com/wangqianreally)**).
+- **Multi-Directory Extra Model Roots ([Issue #34](https://github.com/panxxpan/Tela-H3-Studio/issues/34)) & Upload SHA-256 Deduplication ([Issue #30](https://github.com/panxxpan/Tela-H3-Studio/issues/30))**:
+  - Added configurable `extra_model_dirs` read-only model root discovery across multiple drives/directories (thanks **[@jerryYuX](https://github.com/jerryYuX)**), plus automatic SHA-256 upload deduplication and safe orphan-file storage cleanup (thanks **[@chenfanjey](https://github.com/chenfanjey)**).
+- **Custom Resolution (`W × H`) Across Video, Swap & Image**:
+  - Added 32px-aligned custom width/height inputs with instant `⇄` flip, live MP display, L3 extreme-MP guards, MCP support, and workspace restoration.
+- **UI Layout Overhaul, Docked Color-Bar Hardware HUD & Community Workflow Tools**:
+  - Permanently centered top `.task-tabs` via symmetric 3-column CSS Grid, eliminated `.p-rail` horizontal scrollbars in Chinese & English, highlighted expanded Pro pipeline headers in Light/Dark themes, and added a right-docked collapsible **Hardware Monitor HUD (`#hwDock`)** with 100% color-coded load meters (`GPU` / `VRAM` / `CPU` / `RAM`).
+  - Integrated log auto-collapse on completion, Swap **AI Watch-Prompt (`AI 看片写词`)**, hard-cut detection (`检测切镜`), and **Reinhard Color Transfer** for still images.
+- **MiniMax H3 Prompt Guide, H3-Image-PE AI Expansion & Smart Submode Templates**:
+  - Added top-bar & per-card read-only collapsible **Prompt Writing Reference Guide (`#promptGuideModal`)** with context-aware topic expansion and **Chapter 7: H3-Image Still & Inpaint Rules**, upgraded still-image AI prompt expansion to align with **MiniMax-H3-Image-PE** rules, and made all Video/Image/Swap template buttons adapt cleanly to the active submode & engine.
+
+### Earlier in v0.4.11
 
 - **Bundled Official MiniMax-H3 Prompt Skill ([Issue #25](https://github.com/panxxpan/Tela-H3-Studio/issues/25))**:
   - Shipped `studio/skills/h3-prompt-writing/` (`SKILL.md`, `references/base-en.txt`, `references/ref-en.txt`) and a unified backend router (`studio/h3_prompt_skill.py`) shared by `/api/ai-write-prompt` and `/api/polish-prompt`.
@@ -99,7 +114,7 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.4.11.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. Download `Tela-H3-Studio-v0.4.12.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
 2. Copy `studio/`, `run_tela.py`, and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text
@@ -135,7 +150,16 @@ Generated outputs are saved under `outputs/` alongside `.meta.json` parameter sn
 
 Thank you to the community members and upstream authors who helped shape Tela Studio:
 
-- **[@yishiqwq](https://github.com/yishiqwq)** — Contributed detailed diagnostics, root-cause writeups, and test criteria for multi-GPU `CUDA_DEVICE_ORDER=PCI_BUS_ID` ordering, pip official PyPI fallback on HTTP 403, and vertical aspect auto-detection & gallery layout fixed in `v0.4.5` ([Issues #18](https://github.com/panxxpan/Tela-H3-Studio/issues/18), [#19](https://github.com/panxxpan/Tela-H3-Studio/issues/19), [#20](https://github.com/panxxpan/Tela-H3-Studio/issues/20)).
+- **[@98jinshanshan](https://github.com/98jinshanshan)** — Contributed Model Manager calibration/scan separation and per-mode Model Readiness status strips integrated in `v0.4.12` ([PR #31](https://github.com/panxxpan/Tela-H3-Studio/pull/31), [PR #32](https://github.com/panxxpan/Tela-H3-Studio/pull/32)).
+- **[@wangqianreally](https://github.com/wangqianreally)** — Contributed the Swap Onion Skin overlay comparison mode and trilingual translations integrated in `v0.4.12` ([PR #33](https://github.com/panxxpan/Tela-H3-Studio/pull/33)).
+- **[@jerryYuX](https://github.com/jerryYuX)** — Proposed configurable multi-directory extra model roots (`extra_model_dirs`) landed in `v0.4.12` ([Issue #34](https://github.com/panxxpan/Tela-H3-Studio/issues/34)).
+- **[@chenfanjey](https://github.com/chenfanjey)** — Reported duplicate upload/output storage growth, leading to SHA-256 upload deduplication & cleanup landed in `v0.4.12` ([Issue #30](https://github.com/panxxpan/Tela-H3-Studio/issues/30)).
+- **WeChat Community Workbench Contributor** — Shared community workbench enhancements & UX ideas adapted in `v0.4.12` (real-time hardware monitor HUD, log auto-collapse, Swap Watch-Prompt, hard-cut detection, H3 prompt reference guide, Reinhard color transfer).
+- **[@pokedo0](https://github.com/pokedo0)** — Contributed `21:9` ultrawide aspect ratio support landed in `v0.4.11` ([PR #28](https://github.com/panxxpan/Tela-H3-Studio/pull/28)).
+- **[@jovanyGao](https://github.com/jovanyGao)** — Reported Windows GBK/UTF-8 prompt encoding errors resolved in `v0.4.11` ([Issue #27](https://github.com/panxxpan/Tela-H3-Studio/issues/27)).
+- **[@MarsSovereign](https://github.com/MarsSovereign)** — Contributed UX feedback driving scheduler presets, persistent expert mode, custom recipe fidelity, and mode hints in `v0.4.11` ([Issue #26](https://github.com/panxxpan/Tela-H3-Studio/issues/26)).
+- **[@Ning-987](https://github.com/Ning-987)** — Requested unlimited single-task multi-LoRA stacking landed in `v0.4.11` ([Issue #23](https://github.com/panxxpan/Tela-H3-Studio/issues/23)).
+- **[@yishiqwq](https://github.com/yishiqwq)** — Contributed detailed diagnostics, root-cause writeups, and test criteria for multi-GPU `CUDA_DEVICE_ORDER=PCI_BUS_ID` ordering, pip official PyPI fallback on HTTP 403, and vertical aspect auto-detection & gallery layout fixed in `v0.4.5` ([Issues #18](https://github.com/panxxpan/Tela-H3-Studio/issues/18), [#19](https://github.com/panxxpan/Tela-H3-Studio/issues/19), [#20](https://github.com/panxxpan/Tela-H3-Studio/issues/20)), and proposed integrating the official MiniMax-H3 prompt-writing skill in `v0.4.11` ([Issue #25](https://github.com/panxxpan/Tela-H3-Studio/issues/25)).
 - **[@vstone2024](https://github.com/vstone2024)** — Proposed drag-and-drop reference image reordering to keep `<Picture N>` indices intact ([Issue #22](https://github.com/panxxpan/Tela-H3-Studio/issues/22)).
 - **[@madisonTc](https://github.com/madisonTc)** — Reported `hf-mirror.com` download failures and logs, leading to direct HuggingFace fallback and clearer SSL/proxy guidance ([Issue #21](https://github.com/panxxpan/Tela-H3-Studio/issues/21)).
 - **[@dj1394](https://github.com/dj1394)** — Requested highlighting and auto-expanding required bundle models in Model Manager for local weight reuse ([Issue #14](https://github.com/panxxpan/Tela-H3-Studio/issues/14)).
