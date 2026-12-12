@@ -3742,5 +3742,18 @@
   "已关联模型目录": "linked model folder",
   "缺失时自动补齐": "installs missing components",
   "更新会重新下载完整版": "update downloads the full build again",
-  "校准优先使用本机可用的": "check uses the available local"
+  "校准优先使用本机可用的": "check uses the available local",
+  "透视对比": "Onion Skin",
+  "原视频透明度": "Source Opacity",
+  "生成视频透明度": "Output Opacity",
+  "画中画小窗": "Picture-in-Picture",
+  "全屏 / 退出全屏": "Toggle Fullscreen",
+  "请先加载对比视频": "Load comparison videos first",
+  "当前浏览器不支持画中画小窗": "Picture-in-Picture is not supported in this browser",
+  "当前浏览器不支持": "not supported by this browser",
+  "小窗打开失败：": "Failed to open Picture-in-Picture: ",
+  "小窗打开失败": "Failed to open Picture-in-Picture",
+  "全屏": "Fullscreen",
+  "退出全屏": "Exit Fullscreen",
+  "追加 LoRA": "additional LoRA"
 }

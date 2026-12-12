@@ -662,6 +662,52 @@
     display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800;
     box-shadow: 0 2px 10px rgba(0,0,0,0.35);
   }
+  .xray-box {
+    width: 100%; height: 420px; border-radius: 12px; overflow: hidden; position: relative;
+    background: #0F172A; user-select: none;
+  }
+  .xray-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .xray-layer video { width: 100%; height: 100%; object-fit: contain; will-change: opacity; transform: translateZ(0); }
+  #vidCurtOut::-webkit-media-controls-fullscreen-button,
+  #vidXrayOut::-webkit-media-controls-fullscreen-button { display: none !important; }
+  .curtain-box:fullscreen, .xray-box:fullscreen { width: 100vw !important; height: 100vh !important; border-radius: 0 !important; }
+  .swap-native-overlay-btns {
+    position: absolute; right: 12px; bottom: 13px; z-index: 15;
+    display: flex; align-items: center; gap: 4px;
+    opacity: 0; transition: opacity 0.2s; pointer-events: auto;
+  }
+  .curtain-box:hover .swap-native-overlay-btns,
+  .xray-box:hover .swap-native-overlay-btns,
+  .curtain-box:fullscreen .swap-native-overlay-btns,
+  .xray-box:fullscreen .swap-native-overlay-btns { opacity: 1; }
+  .swap-ctrl-ico {
+    width: 30px; height: 30px; border: none; border-radius: 50%;
+    background: transparent; color: #FFFFFF; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 0.15s;
+  }
+  .swap-ctrl-ico:hover { background: rgba(255, 255, 255, 0.18); }
+  .xray-ctrls {
+    margin-top: 8px; padding: 9px 12px; border-radius: 10px;
+    background: var(--soft); border: 1px solid var(--line);
+    display: grid; grid-template-columns: 1fr 1fr; gap: 14px; font-size: 12px;
+  }
+  .xray-slider-row { display: flex; align-items: center; gap: 8px; }
+  .xray-slider-row input[type="range"] {
+    -webkit-appearance: none; appearance: none; flex: 1; height: 5px;
+    border-radius: 99px; background: #CBD5E1; outline: none; cursor: pointer;
+  }
+  .xray-slider-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--blue); border: 2px solid #FFFFFF;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35); cursor: pointer; transition: transform 0.12s;
+  }
+  .xray-slider-row input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+  html[data-theme="dark"] .xray-ctrls { background: #141C2B; border-color: #2B3B55; }
+  html[data-theme="dark"] .xray-slider-row input[type="range"] { background: #334155; }
+  html[data-theme="dark"] .xray-slider-row input[type="range"]::-webkit-slider-thumb {
+    background: #60A5FA; border-color: #0F172A; box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.35);
+  }
   .cap-pill {
     position: absolute; top: 10px; left: 10px; z-index: 4;
     background: rgba(15, 23, 42, 0.76); color: #fff;
@@ -2918,6 +2964,7 @@
           <div class="seg" style="padding:2px;">
             <button class="seg-item active" id="swm-side" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('side')">并排锁帧</button>
             <button class="seg-item" id="swm-curt" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('curtain')">拖拽卷帘</button>
+            <button class="seg-item" id="swm-xray" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('xray')">透视对比</button>
           </div>
           <button class="btn btn-sm hidden" id="stSwapLastFrame" onclick="extractLastFrameToVideo()">尾帧 → 续拍首帧</button>
           <button class="btn btn-sm hidden" id="stSwapToUp" onclick="handoffActiveToUpscale()">2× 超分</button>
@@ -2942,8 +2989,46 @@
         </div>
         <div class="curtain-box hidden" id="sw-curt-box" onmousemove="dragCurt(event)" ontouchmove="dragCurt(event)">
           <div class="curtain-layer"><span class="cap-pill">原动作视频</span><video id="vidCurtOrig" muted loop playsinline></video></div>
-          <div class="curtain-layer curtain-top" id="curtTop"><span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">换人成片</span><video id="vidCurtOut" loop playsinline></video></div>
+          <div class="curtain-layer curtain-top" id="curtTop"><span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">换人成片</span><video id="vidCurtOut" controls disablePictureInPicture loop playsinline></video></div>
           <div class="curtain-line" id="curtLine"><div class="curtain-knob">↔</div></div>
+          <div class="swap-native-overlay-btns" onmousemove="event.stopPropagation()">
+            <button type="button" class="swap-ctrl-ico" onclick="toggleSwapPip()" title="画中画小窗">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>
+            </button>
+            <button type="button" class="swap-ctrl-ico" onclick="toggleSwapFullscreen()" title="全屏 / 退出全屏">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="hidden" id="sw-xray-box">
+          <div class="xray-box">
+            <span class="cap-pill">原动作视频 <span class="mono" data-i18n-skip id="xrayOrigCap">100%</span></span>
+            <span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">换人成片 <span class="mono" data-i18n-skip id="xrayOutCap">50%</span></span>
+            <div class="xray-layer"><video id="vidXrayOrig" muted loop playsinline style="opacity:1;"></video></div>
+            <div class="xray-layer"><video id="vidXrayOut" controls disablePictureInPicture loop playsinline style="opacity:0.5;pointer-events:auto;"></video></div>
+            <div class="swap-native-overlay-btns">
+              <button type="button" class="swap-ctrl-ico" onclick="toggleSwapPip()" title="画中画小窗">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>
+              </button>
+              <button type="button" class="swap-ctrl-ico" onclick="toggleSwapFullscreen()" title="全屏 / 退出全屏">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="xray-ctrls">
+            <div class="xray-slider-row">
+              <span style="font-weight:600;white-space:nowrap;">原视频透明度</span>
+              <input type="range" id="xrayOrigRange" min="0" max="100" value="100" oninput="updateXrayOpacity(this)" onchange="updateXrayOpacity(this)" />
+              <span class="mono" data-i18n-skip id="xrayOrigVal" style="width:36px;text-align:right;">100%</span>
+              <button type="button" class="btn btn-sm" style="padding:2px 7px;font-size:11px;" onclick="resetXrayOpacity('orig', this)">重置</button>
+            </div>
+            <div class="xray-slider-row">
+              <span style="font-weight:600;color:var(--blue);white-space:nowrap;">生成视频透明度</span>
+              <input type="range" id="xrayOutRange" min="0" max="100" value="50" oninput="updateXrayOpacity(this)" onchange="updateXrayOpacity(this)" />
+              <span class="mono" data-i18n-skip id="xrayOutVal" style="width:36px;text-align:right;color:var(--blue);">50%</span>
+              <button type="button" class="btn btn-sm" style="padding:2px 7px;font-size:11px;" onclick="resetXrayOpacity('out', this)">重置</button>
+            </div>
+          </div>
         </div>
         <div style="display:flex;justify-content:center;gap:8px;margin-top:8px;">
           <button class="btn btn-sm" onclick="syncPlaySwap(true)">同步播放</button>
@@ -7980,7 +8065,8 @@ function renderModelReadiness(result) {
 
 function openModelReadinessDetails() {
   openModal('modelsModal');
-  document.getElementById('mgrDetailsFold').open = true;
+  const fold = document.getElementById('mgrDetailsFold');
+  if (fold) fold.open = true;
 }
 
 function schedulePreview(immediate = false) {
@@ -7988,7 +8074,7 @@ function schedulePreview(immediate = false) {
   if (appStatus) {
     const p = buildTaskPayload(false);
     const key = JSON.stringify([task, appStatus.config?.models_dir, p.swap_engine, p.video_submode,
-      p.image_submode, p.checkpoint, p.lora, p.lora2, p.text_encoder, p.image_vae, p.upscaler]);
+      p.image_submode, p.checkpoint, p.lora, p.lora2, p.extra_loras, p.text_encoder, p.image_vae, p.upscaler]);
     if (key !== readinessKey) {
       readinessKey = key;
       renderModelReadiness(null);
@@ -8725,6 +8811,7 @@ function downloadTaskSummary(st) {
 
 function renderDownloadSummary(st) {
   const summary = document.getElementById('mgrDownloadSummary');
+  if (!summary) return;
   const text = downloadTaskSummary(st);
   summary.textContent = text;
   summary.classList.toggle('hidden', !text);
@@ -8991,7 +9078,7 @@ function selectGalleryItem(item) {
 }
 
 function pauseAllStageVideos() {
-  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidMainOut', 'vidUpOut'].forEach(id => {
+  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut'].forEach(id => {
     const v = document.getElementById(id);
     if (v) { try { v.pause(); } catch {} }
   });
@@ -9013,8 +9100,12 @@ function renderActiveStage() {
       document.getElementById('stSwapDl').href = it.url;
       document.getElementById('vidSwapOut').src = it.url;
       document.getElementById('vidCurtOut').src = it.url;
+      const vxOut = document.getElementById('vidXrayOut');
+      if (vxOut) vxOut.src = it.url;
       document.getElementById('vidSwapOrig').src = it.orig_url || it.url;
       document.getElementById('vidCurtOrig').src = it.orig_url || it.url;
+      const vxOrig = document.getElementById('vidXrayOrig');
+      if (vxOrig) vxOrig.src = it.orig_url || it.url;
       pauseAllStageVideos();
     }
   } else if (task === 'video') {
@@ -9899,32 +9990,199 @@ async function clearAllHistory() {
   } catch (err) { toast(err.message); }
 }
 
-function setSwapStage(m) {
-  pauseAllStageVideos();
-  document.getElementById('swm-side').classList.toggle('active', m === 'side');
-  document.getElementById('swm-curt').classList.toggle('active', m === 'curtain');
-  document.getElementById('sw-side-box').classList.toggle('hidden', m !== 'side');
-  document.getElementById('sw-curt-box').classList.toggle('hidden', m !== 'curtain');
+let _swapPipState = null;
+async function toggleSwapPip() {
+  if (document.pictureInPictureElement) {
+    await document.exitPictureInPicture().catch(() => {});
+    return;
+  }
+  const isXray = !document.getElementById('sw-xray-box')?.classList.contains('hidden');
+  const vOrig = document.getElementById(isXray ? 'vidXrayOrig' : 'vidCurtOrig');
+  const vOut = document.getElementById(isXray ? 'vidXrayOut' : 'vidCurtOut');
+  if (!vOrig || !vOut || !vOut.src) return toast('请先加载对比视频');
+
+  const probeCvs = document.createElement('canvas');
+  const probeVid = document.createElement('video');
+  if (typeof probeCvs.captureStream !== 'function' || typeof probeVid.requestPictureInPicture !== 'function') {
+    return toast('当前浏览器不支持画中画小窗');
+  }
+
+  if (!_swapPipState) {
+    const cvs = probeCvs;
+    const pipVid = probeVid;
+    pipVid.muted = true;
+    pipVid.playsInline = true;
+    pipVid.addEventListener('leavepictureinpicture', () => {
+      if (_swapPipState) _swapPipState.active = false;
+    });
+    _swapPipState = { cvs, ctx: cvs.getContext('2d'), pipVid, active: false };
+  }
+  const { cvs, ctx, pipVid } = _swapPipState;
+  cvs.width = vOut.videoWidth || vOrig.videoWidth || 720;
+  cvs.height = vOut.videoHeight || vOrig.videoHeight || 1280;
+  _swapPipState.active = true;
+
+  const drawLoop = () => {
+    if (!_swapPipState || !_swapPipState.active) return;
+    const modeXray = !document.getElementById('sw-xray-box')?.classList.contains('hidden');
+    const vo = document.getElementById(modeXray ? 'vidXrayOrig' : 'vidCurtOrig');
+    const vn = document.getElementById(modeXray ? 'vidXrayOut' : 'vidCurtOut');
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(0, 0, cvs.width, cvs.height);
+    if (modeXray) {
+      const aOrig = Number(document.getElementById('xrayOrigRange')?.value ?? 100) / 100;
+      const aOut = Number(document.getElementById('xrayOutRange')?.value ?? 50) / 100;
+      if (vo && vo.readyState >= 2) { ctx.globalAlpha = aOrig; ctx.drawImage(vo, 0, 0, cvs.width, cvs.height); }
+      if (vn && vn.readyState >= 2) { ctx.globalAlpha = aOut; ctx.drawImage(vn, 0, 0, cvs.width, cvs.height); }
+      ctx.globalAlpha = 1;
+    } else {
+      if (vo && vo.readyState >= 2) ctx.drawImage(vo, 0, 0, cvs.width, cvs.height);
+      const pct = parseFloat(document.getElementById('curtLine')?.style.left || '50') / 100;
+      const sx = Math.round(cvs.width * pct);
+      if (vn && vn.readyState >= 2 && sx < cvs.width) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(sx, 0, cvs.width - sx, cvs.height);
+        ctx.clip();
+        ctx.drawImage(vn, 0, 0, cvs.width, cvs.height);
+        ctx.restore();
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(sx - 1, 0, 2, cvs.height);
+    }
+    requestAnimationFrame(drawLoop);
+  };
+  drawLoop();
+  if (!pipVid.srcObject) pipVid.srcObject = cvs.captureStream(30);
+  await pipVid.play().catch(() => {});
+  if (vOut.paused) { vOut.play().catch(() => {}); }
+  await pipVid.requestPictureInPicture().catch(err => {
+    _swapPipState.active = false;
+    toast('小窗打开失败：' + err.message);
+  });
 }
+
+function toggleSwapFullscreen() {
+  const isXray = !document.getElementById('sw-xray-box')?.classList.contains('hidden');
+  const target = isXray
+    ? document.querySelector('#sw-xray-box .xray-box')
+    : document.getElementById('sw-curt-box');
+  if (!target) return;
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  } else if (target.requestFullscreen) {
+    target.requestFullscreen().catch(() => {});
+  }
+}
+
+function initSwapSeekSync() {
+  [['vidCurtOrig', 'vidCurtOut'], ['vidXrayOrig', 'vidXrayOut']].forEach(([origId, outId]) => {
+    const vOrig = document.getElementById(origId);
+    const vOut = document.getElementById(outId);
+    if (!vOrig || !vOut || vOut._fullSyncBound) return;
+    vOut._fullSyncBound = true;
+
+    const syncTime = () => {
+      if (Math.abs(vOrig.currentTime - vOut.currentTime) > 0.04) {
+        try { vOrig.currentTime = vOut.currentTime; } catch {}
+      }
+    };
+    vOut.addEventListener('play', () => { syncTime(); vOrig.play().catch(() => {}); });
+    vOut.addEventListener('pause', () => { vOrig.pause(); syncTime(); });
+    vOut.addEventListener('seeking', syncTime);
+    vOut.addEventListener('seeked', syncTime);
+    vOut.addEventListener('ratechange', () => { vOrig.playbackRate = vOut.playbackRate; });
+  });
+}
+
+function setSwapStage(m) {
+  const prevIds = !document.getElementById('sw-xray-box')?.classList.contains('hidden')
+    ? ['vidXrayOut', 'vidXrayOrig']
+    : (!document.getElementById('sw-curt-box')?.classList.contains('hidden')
+        ? ['vidCurtOut', 'vidCurtOrig']
+        : ['vidSwapOut', 'vidSwapOrig']);
+  let curTime = 0;
+  let wasPlaying = false;
+  for (const id of prevIds) {
+    const v = document.getElementById(id);
+    if (v && v.src) {
+      if (v.currentTime > 0) curTime = v.currentTime;
+      if (!v.paused && !v.ended) wasPlaying = true;
+      break;
+    }
+  }
+  pauseAllStageVideos();
+  document.getElementById('swm-side')?.classList.toggle('active', m === 'side');
+  document.getElementById('swm-curt')?.classList.toggle('active', m === 'curtain');
+  document.getElementById('swm-xray')?.classList.toggle('active', m === 'xray');
+  document.getElementById('sw-side-box')?.classList.toggle('hidden', m !== 'side');
+  document.getElementById('sw-curt-box')?.classList.toggle('hidden', m !== 'curtain');
+  document.getElementById('sw-xray-box')?.classList.toggle('hidden', m !== 'xray');
+  if (m === 'xray') updateXrayOpacity();
+  initSwapSeekSync();
+  const nextIds = m === 'xray'
+    ? ['vidXrayOrig', 'vidXrayOut']
+    : (m === 'curtain' ? ['vidCurtOrig', 'vidCurtOut'] : ['vidSwapOrig', 'vidSwapOut']);
+  nextIds.forEach(id => {
+    const v = document.getElementById(id);
+    if (v && v.src) {
+      try { if (Number.isFinite(curTime)) v.currentTime = curTime; } catch {}
+      if (wasPlaying) v.play().catch(() => {});
+    }
+  });
+}
+
+function updateXrayOpacity(triggerEl) {
+  const root = (triggerEl && triggerEl.closest) ? triggerEl.closest('#sw-xray-box') : document.getElementById('sw-xray-box');
+  if (!root) return;
+  const origPct = Number(root.querySelector('#xrayOrigRange')?.value ?? 100);
+  const outPct = Number(root.querySelector('#xrayOutRange')?.value ?? 50);
+  const vOrig = root.querySelector('#vidXrayOrig');
+  const vOut = root.querySelector('#vidXrayOut');
+  if (vOrig) vOrig.style.opacity = String(origPct / 100);
+  if (vOut) vOut.style.opacity = String(outPct / 100);
+  ['#xrayOrigVal', '#xrayOrigCap'].forEach(sel => { const el = root.querySelector(sel); if (el) el.textContent = origPct + '%'; });
+  ['#xrayOutVal', '#xrayOutCap'].forEach(sel => { const el = root.querySelector(sel); if (el) el.textContent = outPct + '%'; });
+}
+
+function resetXrayOpacity(which, triggerEl) {
+  const root = (triggerEl && triggerEl.closest) ? triggerEl.closest('#sw-xray-box') : document.getElementById('sw-xray-box');
+  if (!root) return;
+  const target = root.querySelector(which === 'orig' ? '#xrayOrigRange' : '#xrayOutRange');
+  if (target) target.value = which === 'orig' ? '100' : '50';
+  updateXrayOpacity(root);
+}
+
 function dragCurt(e) {
-  const box = document.getElementById('sw-curt-box').getBoundingClientRect();
+  const boxEl = document.getElementById('sw-curt-box');
+  if (!boxEl) return;
+  const box = boxEl.getBoundingClientRect();
+  if (!box || box.width <= 0) return;
+  const cy = e.touches ? e.touches[0].clientY : e.clientY;
+  // Ignore pointer/touch events on the native bottom video control bar so scrubbing/seeking never moves the curtain.
+  if (Number.isFinite(cy) && (box.bottom - cy) < 54) return;
   const cx = e.touches ? e.touches[0].clientX : e.clientX;
   const p = Math.max(4, Math.min(96, ((cx - box.left) / box.width) * 100));
   document.getElementById('curtTop').style.clipPath = `inset(0 0 0 ${p}%)`;
   document.getElementById('curtLine').style.left = p + '%';
 }
+
 function syncPlaySwap(play) {
   const isCurtain = !document.getElementById('sw-curt-box')?.classList.contains('hidden');
-  const activeIds = isCurtain ? ['vidCurtOrig', 'vidCurtOut'] : ['vidSwapOrig', 'vidSwapOut'];
-  const hiddenIds = isCurtain ? ['vidSwapOrig', 'vidSwapOut'] : ['vidCurtOrig', 'vidCurtOut'];
-  hiddenIds.forEach(id => { const v = document.getElementById(id); if (v) { try { v.pause(); } catch {} } });
+  const isXray = !document.getElementById('sw-xray-box')?.classList.contains('hidden');
+  const activeIds = isXray ? ['vidXrayOrig', 'vidXrayOut'] : (isCurtain ? ['vidCurtOrig', 'vidCurtOut'] : ['vidSwapOrig', 'vidSwapOut']);
+  const allSwapIds = ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut'];
+  allSwapIds.filter(id => !activeIds.includes(id)).forEach(id => {
+    const v = document.getElementById(id); if (v) { try { v.pause(); } catch {} }
+  });
   activeIds.forEach(id => {
     const v = document.getElementById(id);
     if (v && v.src) { if (play) v.play().catch(() => {}); else v.pause(); }
   });
 }
+
 function syncResetSwap() {
-  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut'].forEach(id => {
+  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut'].forEach(id => {
     const v = document.getElementById(id);
     if (v) { try { v.pause(); v.currentTime = 0; } catch {} }
   });
