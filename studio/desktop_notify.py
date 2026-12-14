@@ -104,16 +104,22 @@ def build_queue_summary_notification(
     return title, [f"共 {total} 个任务全部完成：成功 {done_n} 个，失败 0 个{elapsed_suffix}"]
 
 
-def build_windows_toast_xml(title: str, lines: list[str]) -> str:
-    """Build a safe Windows 10/11 ToastGeneric XML payload."""
+def build_windows_toast_xml(title: str, lines: list[str], *, duration: str = "long") -> str:
+    """Build a safe Windows 10/11 ToastGeneric XML payload.
+
+    ``duration="long"`` keeps the toast banner visible for ~25 seconds on Windows
+    (vs. the ~5s system short default) before folding into Notification Center.
+    """
     parts = [f"<text>{xml_escape(str(title or DEFAULT_WINDOWS_APP_NAME))}</text>"]
     for line in lines:
         txt = str(line or "").strip()
         if txt:
             parts.append(f"<text>{xml_escape(txt)}</text>")
     body_xml = "".join(parts)
+    dur = str(duration or "").strip().lower()
+    toast_open = '<toast duration="long">' if dur == "long" else "<toast>"
     return (
-        "<toast>"
+        f"{toast_open}"
         "<visual>"
         '<binding template="ToastGeneric">'
         f"{body_xml}"

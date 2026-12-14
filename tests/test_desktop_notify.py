@@ -60,10 +60,15 @@ def test_build_summary_notification_variants():
 
 def test_windows_toast_xml_escapes_special_chars():
     xml = build_windows_toast_xml('A <B> & "C"', ["Line & 1 <script>", "Line 2 > ok"])
+    assert xml.startswith('<toast duration="long">')
     assert "<text>A &lt;B&gt; &amp; \"C\"</text>" in xml
     assert "<text>Line &amp; 1 &lt;script&gt;</text>" in xml
     assert "<text>Line 2 &gt; ok</text>" in xml
     assert 'template="ToastGeneric"' in xml
+
+    short_xml = build_windows_toast_xml("Hi", ["Body"], duration="short")
+    assert short_xml.startswith("<toast>")
+    assert 'duration="long"' not in short_xml
 
 
 def test_single_and_multi_task_queue_drain_dispatch():
