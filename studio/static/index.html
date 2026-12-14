@@ -3614,16 +3614,16 @@
         <div class="compare-split" id="sw-side-box">
           <div class="compare-pane">
             <span class="cap-pill">原动作片段</span>
-            <video id="vidSwapOrig" controls loop playsinline></video>
+            <video id="vidSwapOrig" controls loop playsinline preload="metadata"></video>
           </div>
           <div class="compare-pane">
             <span class="cap-pill" style="background:rgba(37,99,235,0.85);">替换成片 · 锁帧</span>
-            <video id="vidSwapOut" controls loop playsinline></video>
+            <video id="vidSwapOut" controls loop playsinline preload="metadata"></video>
           </div>
         </div>
         <div class="curtain-box hidden" id="sw-curt-box" onmousemove="dragCurt(event)" ontouchmove="dragCurt(event)">
-          <div class="curtain-layer"><span class="cap-pill">原动作视频</span><video id="vidCurtOrig" muted loop playsinline></video></div>
-          <div class="curtain-layer curtain-top" id="curtTop"><span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">换人成片</span><video id="vidCurtOut" controls disablePictureInPicture loop playsinline></video></div>
+          <div class="curtain-layer"><span class="cap-pill">原动作视频</span><video id="vidCurtOrig" muted loop playsinline preload="metadata"></video></div>
+          <div class="curtain-layer curtain-top" id="curtTop"><span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">换人成片</span><video id="vidCurtOut" controls disablePictureInPicture loop playsinline preload="metadata"></video></div>
           <div class="curtain-line" id="curtLine"><div class="curtain-knob">↔</div></div>
           <div class="swap-native-overlay-btns" onmousemove="event.stopPropagation()">
             <button type="button" class="swap-ctrl-ico" onclick="toggleSwapPip()" title="画中画小窗">
@@ -3638,8 +3638,8 @@
           <div class="xray-box">
             <span class="cap-pill">原动作视频 <span class="mono" data-i18n-skip id="xrayOrigCap">100%</span></span>
             <span class="cap-pill" style="left:auto;right:10px;background:rgba(37,99,235,0.85);">换人成片 <span class="mono" data-i18n-skip id="xrayOutCap">50%</span></span>
-            <div class="xray-layer"><video id="vidXrayOrig" muted loop playsinline style="opacity:1;"></video></div>
-            <div class="xray-layer"><video id="vidXrayOut" controls disablePictureInPicture loop playsinline style="opacity:0.5;pointer-events:auto;"></video></div>
+            <div class="xray-layer"><video id="vidXrayOrig" muted loop playsinline preload="metadata" style="opacity:1;"></video></div>
+            <div class="xray-layer"><video id="vidXrayOut" controls disablePictureInPicture loop playsinline preload="metadata" style="opacity:0.5;pointer-events:auto;"></video></div>
             <div class="swap-native-overlay-btns">
               <button type="button" class="swap-ctrl-ico" onclick="toggleSwapPip()" title="画中画小窗">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="8" height="6" rx="1" fill="currentColor"/></svg>
@@ -3692,7 +3692,7 @@
         <div class="sub">自带 32kHz 立体声音轨 · 专业模式支持 CZX 15步渐进曲线与 ComfyUI 配方导入</div>
       </div>
       <div id="stVidMedia" class="stage-media-wrap hidden">
-        <video id="vidMainOut" controls playsinline></video>
+        <video id="vidMainOut" controls playsinline preload="metadata"></video>
       </div>
     </div>
 
@@ -3741,7 +3741,7 @@
       </div>
       <div id="stUpMedia" class="stage-media-wrap hidden" style="background:var(--soft);padding:12px;">
         <img id="imgUpOut" class="hidden" style="cursor:zoom-in;border-radius:8px;" onclick="window.open(this.src,'_blank')" />
-        <video id="vidUpOut" class="hidden" controls playsinline></video>
+        <video id="vidUpOut" class="hidden" controls playsinline preload="metadata"></video>
       </div>
     </div>
 
@@ -5439,11 +5439,17 @@ async function syncGalleryForCompletedTask(snap) {
       url: comp.result_url,
       orig_url: comp.orig_url || '',
     };
-    const found = galleryItems.find(x => (x.rel || x.name) === (resObj.rel || resObj.name)) || resObj;
+    const found = galleryItems.find(x => x.kind === comp.kind && (x.rel || x.name) === (resObj.rel || resObj.name))
+      || galleryItems.find(x => (x.rel || x.name) === (resObj.rel || resObj.name))
+      || resObj;
     if (comp.kind === task && found) {
       activeStageItem = found;
-      renderActiveStage();
-      renderGallery();
+      if (document.hidden) {
+        _stageSuspendedForHidden = true;
+      } else {
+        renderActiveStage();
+      }
+      syncGalleryActiveCard();
     }
   }
 }
@@ -5918,12 +5924,134 @@ function updateImgEngineBadge() {
   });
 }
 
-/* ================= MODE, TASK & STAGE MOUNTING ================= */
+/* ================= MEDIA LIFECYCLE, THUMBNAILS & STAGE MOUNTING ================= */
+const STAGE_VIDEO_IDS = ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut'];
+let swapStageMode = 'side';
+let _lastGalleryRenderSig = '';
+let _stageSuspendedForHidden = false;
+let _suspendedStageTimes = {};
+
+function releaseVideoEl(v) {
+  if (!v) return;
+  try { v.pause(); } catch {}
+  try {
+    if (v.srcObject) {
+      if (typeof v.srcObject.getTracks === 'function') {
+        v.srcObject.getTracks().forEach(t => { try { t.stop(); } catch {} });
+      }
+      v.srcObject = null;
+    }
+  } catch {}
+  const hadSrc = !!(v.getAttribute?.('src') || v.dataset?.loadedSrc || v.querySelector?.('source'));
+  try {
+    v.removeAttribute?.('src');
+    v.querySelectorAll?.('source').forEach(s => s.remove());
+    if (v.dataset) v.dataset.loadedSrc = '';
+    if (hadSrc && typeof v.load === 'function') v.load();
+  } catch {}
+}
+
+function releaseVideosIn(root) {
+  if (!root) return;
+  if (root.tagName === 'VIDEO') {
+    releaseVideoEl(root);
+    return;
+  }
+  root.querySelectorAll?.('video').forEach(releaseVideoEl);
+}
+
+function releaseImgEl(img) {
+  if (!img) return;
+  try {
+    img.removeAttribute?.('src');
+    if (img.dataset) img.dataset.loadedSrc = '';
+  } catch {}
+}
+
+function releaseStageVideos(exceptIds = []) {
+  const keep = new Set(exceptIds || []);
+  STAGE_VIDEO_IDS.forEach(id => {
+    if (keep.has(id)) return;
+    releaseVideoEl(document.getElementById(id));
+  });
+}
+
+function setVideoSrcIfChanged(v, url) {
+  if (!v) return;
+  const next = String(url || '').trim();
+  if (!next) {
+    releaseVideoEl(v);
+    return;
+  }
+  if (v.dataset?.loadedSrc === next && v.getAttribute('src') === next) {
+    return;
+  }
+  releaseVideoEl(v);
+  try {
+    v.dataset.loadedSrc = next;
+    v.setAttribute('src', next);
+    v.load();
+  } catch {
+    v.src = next;
+  }
+}
+
+function setImgSrcIfChanged(img, url) {
+  if (!img) return;
+  const next = String(url || '').trim();
+  if (!next) {
+    releaseImgEl(img);
+    return;
+  }
+  if (img.dataset?.loadedSrc === next && img.getAttribute('src') === next) return;
+  img.dataset.loadedSrc = next;
+  img.src = next;
+}
+
+function buildThumbUrl(rawUrl, width = 360) {
+  const u = String(rawUrl || '').trim();
+  if (!u || !u.startsWith('/outputs/')) return u;
+  return `/api/thumb?src=${encodeURIComponent(u)}&w=${Math.round(Number(width) || 360)}`;
+}
+
+function onThumbImgError(imgEl, origUrl, isVideo) {
+  if (!imgEl || imgEl.dataset.fallbackDone === '1') return;
+  imgEl.dataset.fallbackDone = '1';
+  if (!origUrl) return;
+  if (!isVideo) {
+    imgEl.src = origUrl;
+    return;
+  }
+  const v = document.createElement('video');
+  v.className = imgEl.className || '';
+  v.src = origUrl;
+  v.muted = true;
+  v.preload = 'metadata';
+  if (imgEl.getAttribute('style')) v.setAttribute('style', imgEl.getAttribute('style'));
+  imgEl.replaceWith(v);
+}
+
 function mountStage() {
   const host = document.getElementById(mode === 'beginner' ? 'begStageHost' : 'proStageHost');
   const other = document.getElementById(mode === 'beginner' ? 'proStageHost' : 'begStageHost');
-  other.innerHTML = '';
-  host.innerHTML = document.getElementById('tplStage').innerHTML;
+  if (!host) return;
+  let card = host.querySelector(':scope > .stage-card');
+  if (!card && other) {
+    const existing = other.querySelector(':scope > .stage-card');
+    if (existing) {
+      pauseAllStageVideos();
+      host.appendChild(existing);
+      card = existing;
+    }
+  }
+  if (!card) {
+    if (other) {
+      releaseVideosIn(other);
+      other.innerHTML = '';
+    }
+    host.innerHTML = document.getElementById('tplStage').innerHTML;
+    _lastGalleryRenderSig = '';
+  }
   ['swap', 'video', 'image', 'upscale'].forEach(k => document.getElementById('st-' + k)?.classList.toggle('hidden', k !== task));
   renderActiveStage();
   renderGallery();
@@ -7706,11 +7834,11 @@ function renderUpscaleDrops() {
   const isVid = u.inputMediaType === 'video' || /\.(mp4|mov|mkv|webm|avi)$/i.test(u.inputName || '');
   const metaTxt = (u.inputMeta?.width && u.inputMeta?.height) ? `${u.inputMeta.width}×${u.inputMeta.height}` : '';
   const html = u.inputUrl
-    ? `${isVid ? `<video class="drop-thumb" src="${esc(u.inputUrl)}" muted></video>` : `<img class="drop-thumb" ${thumbAttrs(u.inputUrl, u.inputName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('upscaleInput')">更换</span>${metaTxt ? `<span class="drop-meta-pill">${metaTxt}</span>` : ''}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(u.inputName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearUpscaleInput()">清除</button></div>`
+    ? `${isVid ? `<img class="drop-thumb" src="${esc(buildThumbUrl(u.inputUrl, 360))}" decoding="async" data-orig="${esc(u.inputUrl)}" onerror="onThumbImgError(this,this.dataset.orig,true)" />` : `<img class="drop-thumb" ${thumbAttrs(u.inputUrl, u.inputName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('upscaleInput')">更换</span>${metaTxt ? `<span class="drop-meta-pill">${metaTxt}</span>` : ''}<div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(u.inputName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();clearUpscaleInput()">清除</button></div>`
     : `<div style="font-size:13px;font-weight:600;">拖入 MP4 / MOV 视频或 PNG / JPG 图片</div><div class="sub">原生 RelayVSR / SeedVR2（自动保留原片 FPS 与音轨）</div>`;
   ['bUpDrop', 'pUpDrop'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) { el.innerHTML = html; el.classList.toggle('filled', !!u.inputUrl); }
+    if (el) { releaseVideosIn(el); el.innerHTML = html; el.classList.toggle('filled', !!u.inputUrl); }
   });
   updateStepSummaries();
 }
@@ -8329,10 +8457,10 @@ function renderSwapDrops() {
         : `<div class="swatch" style="background:#2563EB;" data-i18n-key="badge.character">角色</div><div style="font-size:13px;font-weight:600;">新角色照片${hasRefmod ? '（可选）' : ''}</div><div class="sub">${hasRefmod ? '已挂载 RefMod · 可留空直跑' : '正面全身 / 半身'}</div>`);
   const durStr = state.swap.vidMeta?.duration ? `${state.swap.vidMeta.width}×${state.swap.vidMeta.height} · ${state.swap.vidMeta.duration}s` : 'MP4 / MOV';
   const vHtml = state.swap.vidUrl
-    ? `<video class="drop-thumb" src="${esc(state.swap.vidUrl)}" muted style="cursor:pointer;"></video><span class="drop-replace" onclick="event.stopPropagation();pickFile('swapVid')">更换</span><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.vidName)}</div><div class="sub mono">${durStr}</div>`
+    ? `<img class="drop-thumb" src="${esc(buildThumbUrl(state.swap.vidUrl, 360))}" decoding="async" style="cursor:pointer;" data-orig="${esc(state.swap.vidUrl)}" onerror="onThumbImgError(this,this.dataset.orig,true)" /><span class="drop-replace" onclick="event.stopPropagation();pickFile('swapVid')">更换</span><div style="font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(state.swap.vidName)}</div><div class="sub mono">${durStr}</div>`
     : `<div class="swatch" style="background:#0EA5E9;">视频</div><div style="font-size:13px;font-weight:600;">${isEdit ? '待编辑原视频' : '原动作视频'}</div><div class="sub">MP4 / MOV</div>`;
   ['bSwapRoleDrop', 'pSwapRoleDrop'].forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = rHtml; el.classList.toggle('filled', !!state.swap.roleUrl); } });
-  ['bSwapVidDrop', 'pSwapVidDrop'].forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = vHtml; el.classList.toggle('filled', !!state.swap.vidUrl); } });
+  ['bSwapVidDrop', 'pSwapVidDrop'].forEach(id => { const el = document.getElementById(id); if (el) { releaseVideosIn(el); el.innerHTML = vHtml; el.classList.toggle('filled', !!state.swap.vidUrl); } });
   updateStepSummaries();
 }
 
@@ -8608,13 +8736,13 @@ function renderInpaintDrops(kind) {
   const cIds = isVid ? ['bVidCanvasDrop', 'pVidCanvasDrop'] : ['bImgCanvasDrop', 'pImgCanvasDrop'];
   const mIds = isVid ? ['bVidMaskDrop', 'pVidMaskDrop'] : ['bImgMaskDrop', 'pImgMaskDrop'];
   const cHtml = st.canvasUrl
-    ? `${isVid && st.canvasName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<video class="drop-thumb" src="${esc(st.canvasUrl)}" muted></video>` : `<img class="drop-thumb" ${thumbAttrs(st.canvasUrl, st.canvasName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidCanvas' : 'imgCanvas'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.canvasName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].canvasPath='';state['${kind}'].canvasUrl='';state['${kind}'].canvasName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
+    ? `${isVid && st.canvasName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<img class="drop-thumb" src="${esc(buildThumbUrl(st.canvasUrl, 360))}" decoding="async" data-orig="${esc(st.canvasUrl)}" onerror="onThumbImgError(this,this.dataset.orig,true)" />` : `<img class="drop-thumb" ${thumbAttrs(st.canvasUrl, st.canvasName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidCanvas' : 'imgCanvas'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.canvasName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].canvasPath='';state['${kind}'].canvasUrl='';state['${kind}'].canvasName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
     : `<div style="font-weight:600;">${isVid ? '原视频底板 (--canvas)' : '待修改底图 (--canvas)'}</div><div class="sub">${isVid ? '自动保留原视频音轨' : 'PNG / JPG'}</div>`;
   const mHtml = st.maskUrl
-    ? `${st.maskName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<video class="drop-thumb" src="${esc(st.maskUrl)}" muted></video>` : `<img class="drop-thumb" ${thumbAttrs(st.maskUrl, st.maskName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidMask' : 'imgMask'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.maskName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].maskPath='';state['${kind}'].maskUrl='';state['${kind}'].maskName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
+    ? `${st.maskName.match(/\.(mp4|mov|mkv|webm)$/i) ? `<img class="drop-thumb" src="${esc(buildThumbUrl(st.maskUrl, 360))}" decoding="async" data-orig="${esc(st.maskUrl)}" onerror="onThumbImgError(this,this.dataset.orig,true)" />` : `<img class="drop-thumb" ${thumbAttrs(st.maskUrl, st.maskName)} />`}<span class="drop-replace" onclick="event.stopPropagation();pickFile('${isVid ? 'vidMask' : 'imgMask'}')">更换</span><div style="display:flex;gap:6px;width:100%;justify-content:space-between;align-items:center;"><span style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" data-i18n-skip>${esc(st.maskName)}</span><button type="button" class="btn btn-sm" onclick="event.stopPropagation();state['${kind}'].maskPath='';state['${kind}'].maskUrl='';state['${kind}'].maskName='';renderInpaintDrops('${kind}');schedulePreview()">清除</button></div>`
     : `<div style="font-weight:600;">黑白遮罩 (--mask)</div><div class="sub">白=重绘 · 黑=保留</div>`;
-  cIds.forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = cHtml; el.classList.toggle('filled', !!st.canvasUrl); } });
-  mIds.forEach(id => { const el = document.getElementById(id); if (el) { el.innerHTML = mHtml; el.classList.toggle('filled', !!st.maskUrl); } });
+  cIds.forEach(id => { const el = document.getElementById(id); if (el) { releaseVideosIn(el); el.innerHTML = cHtml; el.classList.toggle('filled', !!st.canvasUrl); } });
+  mIds.forEach(id => { const el = document.getElementById(id); if (el) { releaseVideosIn(el); el.innerHTML = mHtml; el.classList.toggle('filled', !!st.maskUrl); } });
 }
 
 function addRefmodFromSelect(kind, selId) {
@@ -11259,15 +11387,47 @@ async function cancelTask() {
 }
 
 /* ================= STAGE & GALLERY & HANDOFF ================= */
+function _activeSwapVideoPair(m = swapStageMode) {
+  if (m === 'xray') return ['vidXrayOrig', 'vidXrayOut'];
+  if (m === 'curtain') return ['vidCurtOrig', 'vidCurtOut'];
+  return ['vidSwapOrig', 'vidSwapOut'];
+}
+
+function _syncSwapStageVideoSources(it) {
+  if (!it || it.kind !== 'swap') {
+    releaseStageVideos();
+    return;
+  }
+  const [origId, outId] = _activeSwapVideoPair(swapStageMode);
+  releaseStageVideos([origId, outId]);
+  setVideoSrcIfChanged(document.getElementById(origId), it.orig_url || it.url);
+  setVideoSrcIfChanged(document.getElementById(outId), it.url);
+  initSwapSeekSync();
+}
+
+function syncGalleryActiveCard() {
+  const row = document.getElementById('galRow');
+  if (!row) return;
+  const activeKey = (activeStageItem && activeStageItem.kind === task)
+    ? (activeStageItem.rel || activeStageItem.name || '')
+    : '';
+  row.querySelectorAll('.gal-card').forEach(card => {
+    card.classList.toggle('active', !!activeKey && card.dataset.rel === activeKey);
+  });
+}
+
 function selectGalleryItem(item) {
   activeStageItem = item;
-  if (item.kind && item.kind !== task) setTask(item.kind);
-  else renderActiveStage();
-  renderGallery();
+  if (item.kind && item.kind !== task) {
+    setTask(item.kind);
+  } else {
+    renderActiveStage();
+    syncGalleryActiveCard();
+  }
 }
 
 function pauseAllStageVideos() {
-  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut'].forEach(id => {
+  STAGE_VIDEO_IDS.forEach(id => {
     const v = document.getElementById(id);
     if (v) { try { v.pause(); } catch {} }
   });
@@ -11276,17 +11436,17 @@ function pauseAllStageVideos() {
 function clearActiveStage() {
   pauseAllStageVideos();
   activeStageItem = null;
-  ['vidSwapOrig', 'vidSwapOut', 'vidCurtOrig', 'vidCurtOut', 'vidXrayOrig', 'vidXrayOut', 'vidMainOut', 'vidUpOut', 'imgUpOut', 'imgMainOut'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    try { el.removeAttribute?.('src'); if ('src' in el) el.src = ''; } catch {}
-  });
+  _stageSuspendedForHidden = false;
+  _suspendedStageTimes = {};
+  releaseStageVideos();
+  releaseImgEl(document.getElementById('imgUpOut'));
+  releaseImgEl(document.getElementById('imgMainOut'));
   ['stSwapMeta', 'stVidMeta', 'stImgMeta', 'stUpMeta'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = '';
   });
   renderActiveStage();
-  renderGallery();
+  syncGalleryActiveCard();
 }
 
 function renderActiveStage() {
@@ -11294,6 +11454,8 @@ function renderActiveStage() {
   const it = activeStageItem;
   if (task === 'swap') {
     const has = !!(it && it.kind === 'swap');
+    releaseImgEl(document.getElementById('imgMainOut'));
+    releaseImgEl(document.getElementById('imgUpOut'));
     document.getElementById('stSwapEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stSwapMedia')?.classList.toggle('hidden', !has);
     document.getElementById('stSwapDl')?.classList.toggle('hidden', !has);
@@ -11306,18 +11468,27 @@ function renderActiveStage() {
       const durTag = it.meta?.duration ? `${it.meta.duration}s` : '';
       document.getElementById('stSwapMeta').textContent = [it.meta?.size || '', durTag, seedTag, it.time_str || ''].filter(Boolean).join(' · ');
       document.getElementById('stSwapDl').href = it.url;
-      document.getElementById('vidSwapOut').src = it.url;
-      document.getElementById('vidCurtOut').src = it.url;
-      const vxOut = document.getElementById('vidXrayOut');
-      if (vxOut) vxOut.src = it.url;
-      document.getElementById('vidSwapOrig').src = it.orig_url || it.url;
-      document.getElementById('vidCurtOrig').src = it.orig_url || it.url;
-      const vxOrig = document.getElementById('vidXrayOrig');
-      if (vxOrig) vxOrig.src = it.orig_url || it.url;
+      document.getElementById('swm-side')?.classList.toggle('active', swapStageMode === 'side');
+      document.getElementById('swm-curt')?.classList.toggle('active', swapStageMode === 'curtain');
+      document.getElementById('swm-xray')?.classList.toggle('active', swapStageMode === 'xray');
+      document.getElementById('sw-side-box')?.classList.toggle('hidden', swapStageMode !== 'side');
+      document.getElementById('sw-curt-box')?.classList.toggle('hidden', swapStageMode !== 'curtain');
+      document.getElementById('sw-xray-box')?.classList.toggle('hidden', swapStageMode !== 'xray');
+      if (swapStageMode === 'xray') updateXrayOpacity();
+      if (!document.hidden || _swapPipState?.active) {
+        _syncSwapStageVideoSources(it);
+      } else {
+        releaseStageVideos();
+        _stageSuspendedForHidden = true;
+      }
       pauseAllStageVideos();
+    } else {
+      releaseStageVideos();
     }
   } else if (task === 'video') {
     const has = !!(it && it.kind === 'video');
+    releaseImgEl(document.getElementById('imgMainOut'));
+    releaseImgEl(document.getElementById('imgUpOut'));
     document.getElementById('stVidEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stVidMedia')?.classList.toggle('hidden', !has);
     document.getElementById('stVidDl')?.classList.toggle('hidden', !has);
@@ -11329,12 +11500,21 @@ function renderActiveStage() {
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
       document.getElementById('stVidMeta').textContent = [it.meta?.size || '', it.meta?.seconds ? `${it.meta.seconds}s` : '', seedTag, it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
       document.getElementById('stVidDl').href = it.url;
-      const mv = document.getElementById('vidMainOut');
-      mv.src = it.url;
-      try { mv.pause(); } catch {}
+      if (!document.hidden) {
+        releaseStageVideos(['vidMainOut']);
+        const mv = document.getElementById('vidMainOut');
+        setVideoSrcIfChanged(mv, it.url);
+        try { mv?.pause(); } catch {}
+      } else {
+        releaseStageVideos();
+        _stageSuspendedForHidden = true;
+      }
+    } else {
+      releaseStageVideos();
     }
   } else if (task === 'upscale') {
     const has = !!(it && it.kind === 'upscale');
+    releaseImgEl(document.getElementById('imgMainOut'));
     document.getElementById('stUpEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stUpMedia')?.classList.toggle('hidden', !has);
     document.getElementById('stUpDl')?.classList.toggle('hidden', !has);
@@ -11350,14 +11530,30 @@ function renderActiveStage() {
       document.getElementById('stUpDl').href = it.url;
       imgUp?.classList.toggle('hidden', isVid);
       vidUp?.classList.toggle('hidden', !isVid);
-      if (isVid && vidUp) { vidUp.src = it.url; try { vidUp.pause(); } catch {} }
-      else if (imgUp) imgUp.src = it.url;
+      if (isVid && vidUp) {
+        releaseImgEl(imgUp);
+        if (!document.hidden) {
+          releaseStageVideos(['vidUpOut']);
+          setVideoSrcIfChanged(vidUp, it.url);
+          try { vidUp.pause(); } catch {}
+        } else {
+          releaseStageVideos();
+          _stageSuspendedForHidden = true;
+        }
+      } else if (imgUp) {
+        releaseStageVideos();
+        setImgSrcIfChanged(imgUp, it.url);
+      }
     } else {
+      releaseStageVideos();
+      releaseImgEl(imgUp);
       imgUp?.classList.add('hidden');
       vidUp?.classList.add('hidden');
     }
   } else {
     const has = !!(it && it.kind === 'image');
+    releaseStageVideos();
+    releaseImgEl(document.getElementById('imgUpOut'));
     document.getElementById('stImgEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stImgMedia')?.classList.toggle('hidden', !has);
     ['stImgToSwap', 'stImgToVid', 'stImgToUp', 'stImgClear', 'stImgDl'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', !has));
@@ -11366,7 +11562,9 @@ function renderActiveStage() {
       const seedTag = (it.meta?.seed != null && Number(it.meta.seed) >= 0) ? `seed=${it.meta.seed}` : '';
       document.getElementById('stImgMeta').textContent = [it.meta?.size || '', it.meta?.used_h3_image_dit ? 'H3-Image' : '单帧', seedTag, it.size_mb ? `${it.size_mb}MB` : ''].filter(Boolean).join(' · ');
       document.getElementById('stImgDl').href = it.url;
-      document.getElementById('imgMainOut').src = it.url;
+      setImgSrcIfChanged(document.getElementById('imgMainOut'), it.url);
+    } else {
+      releaseImgEl(document.getElementById('imgMainOut'));
     }
   }
 }
@@ -11384,7 +11582,8 @@ function handoffActiveToUpscale() {
 }
 
 function selectGalleryByName(rel) {
-  const g = (galleryItems || []).find(x => (x.rel || x.name) === rel || x.name === rel);
+  const g = (galleryItems || []).find(x => x.kind === task && ((x.rel || x.name) === rel || x.name === rel))
+    || (galleryItems || []).find(x => (x.rel || x.name) === rel || x.name === rel);
   if (g) selectGalleryItem(g);
 }
 
@@ -11412,7 +11611,12 @@ function renderGallery() {
   if (titleEl) titleEl.textContent = `${titles[task] || '最近作品'}（点击回看 / 复用参数）`;
   const list = (galleryItems || []).filter(g => g.kind === task);
   if (!list.length) {
-    row.innerHTML = `<div class="sub" style="grid-column:1/-1;text-align:center;padding:14px;">${empties[task] || '暂无历史作品，生成后会自动展示在这里'}</div>`;
+    const emptySig = `empty:${task}`;
+    if (_lastGalleryRenderSig !== emptySig) {
+      releaseVideosIn(row);
+      row.innerHTML = `<div class="sub" style="grid-column:1/-1;text-align:center;padding:14px;">${empties[task] || '暂无历史作品，生成后会自动展示在这里'}</div>`;
+      _lastGalleryRenderSig = emptySig;
+    }
     pager?.classList?.add('hidden');
     return;
   }
@@ -11426,16 +11630,25 @@ function renderGallery() {
   if (pPrev) pPrev.disabled = curPage <= 1;
   if (pNext) pNext.disabled = curPage >= totalPages;
 
+  const sig = `${task}|${curPage}|${total}|` + slice.map(g => `${g.rel || g.name}:${g.mtime || 0}:${g.thumb_url || g.url || ''}`).join(',');
+  if (sig === _lastGalleryRenderSig && row.querySelector('.gal-card')) {
+    syncGalleryActiveCard();
+    return;
+  }
+  _lastGalleryRenderSig = sig;
+  releaseVideosIn(row);
+
   const tagMap = { swap: '换人', video: '视频', image: '图片', upscale: '超分' };
   row.innerHTML = slice.map(g => {
     const key = g.rel || g.name;
-    const isAct = activeStageItem && ((activeStageItem.rel || activeStageItem.name) === key);
+    const isAct = activeStageItem && activeStageItem.kind === g.kind && ((activeStageItem.rel || activeStageItem.name) === key);
     const orientCls = g.orientation === 'portrait' ? 'gal-portrait' : (g.orientation === 'square' ? 'gal-square' : 'gal-landscape');
     const isImgCard = g.kind === 'image' || (g.kind === 'upscale' && /\.(png|jpe?g|webp)$/i.test(g.name || g.url || ''));
+    const thumbSrc = g.thumb_url || buildThumbUrl(g.url, 360);
     return `
     <div class="gal-card ${isAct ? 'active' : ''}" data-rel="${esc(key)}" onclick="selectGalleryByName(this.dataset.rel)">
       <div class="gal-th ${orientCls}">
-        ${isImgCard ? `<img src="${esc(g.url)}" loading="lazy" />` : `<video src="${esc(g.url)}" muted preload="metadata"></video>`}
+        <img src="${esc(thumbSrc)}" loading="lazy" decoding="async" data-orig="${esc(g.url)}" onerror="onThumbImgError(this,this.dataset.orig,${isImgCard ? 'false' : 'true'})" />
         <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
         <button class="gal-x" title="删除作品" data-kind="${esc(g.kind)}" data-name="${esc(g.name)}" data-rel="${esc(key)}" onclick="event.stopPropagation();deleteGallery(this.dataset.kind,this.dataset.name,this.dataset.rel)">×</button>
       </div>
@@ -11891,8 +12104,16 @@ function openTaskDrawer(tab = 'queue') {
   refreshQueueAndHistory();
 }
 
+function _clearHistoryPaneDom() {
+  const listEl = document.getElementById('tdHistoryList');
+  if (!listEl) return;
+  releaseVideosIn(listEl);
+  listEl.innerHTML = '';
+}
+
 function closeTaskDrawer() {
   document.getElementById('taskDrawerModal')?.classList.remove('open');
+  _clearHistoryPaneDom();
 }
 
 function switchTaskDrawerTab(tab) {
@@ -11902,7 +12123,10 @@ function switchTaskDrawerTab(tab) {
   document.getElementById('tdPaneQueue')?.classList.toggle('hidden', taskDrawerTab !== 'queue');
   document.getElementById('tdPaneHistory')?.classList.toggle('hidden', taskDrawerTab !== 'history');
   if (taskDrawerTab === 'history') loadHistoryList();
-  else renderBatchQueuePane();
+  else {
+    _clearHistoryPaneDom();
+    renderBatchQueuePane();
+  }
 }
 
 function applyQueueSnapshot(snap) {
@@ -12142,10 +12366,12 @@ function renderHistoryPane() {
   if (selAll) selAll.checked = historyItems.length > 0 && historyItems.every(it => historySelected.has(it.id));
 
   if (!historyItems.length) {
+    releaseVideosIn(listEl);
     listEl.innerHTML = '<div class="empty-stage" style="padding:28px 16px;"><div style="font-weight:700;color:var(--ink-2);">暂无历史任务记录</div><div class="sub">完成的生图、生视频与换人任务会自动持久化到这里，支持回看与重跑。</div></div>';
     return;
   }
 
+  releaseVideosIn(listEl);
   listEl.innerHTML = historyItems.map(it => {
     const st = it.status || 'done';
     const checked = historySelected.has(it.id) ? 'checked' : '';
@@ -12153,10 +12379,12 @@ function renderHistoryPane() {
     const outPath = it.output_path || it.result?.path || '';
     const isImgOut = /\.(png|jpe?g|webp)$/i.test(it.output_rel || it.output_name || it.result_url || '');
     const canLastFrame = st === 'done' && ['video', 'swap', 'upscale'].includes(it.kind) && !isImgOut && (it.output_rel || it.output_name);
+    const isHistImg = it.kind === 'image' || (it.kind === 'upscale' && /\.(png|jpe?g|webp)$/i.test(it.output_name || it.result_url || ''));
+    const histThumbSrc = (st === 'done' && it.result_url) ? buildThumbUrl(it.result_url, 180) : '';
     const thumbHtml = (st === 'done' && it.result_url)
-      ? ((it.kind === 'image' || (it.kind === 'upscale' && /\.(png|jpe?g|webp)$/i.test(it.output_name || it.result_url || '')))
-          ? `<a href="${esc(it.result_url)}" target="_blank" rel="noopener"><img class="td-thumb" src="${esc(it.result_url)}" loading="lazy" /></a>`
-          : `<video class="td-thumb" src="${esc(it.result_url)}" muted preload="metadata"></video>`)
+      ? (isHistImg
+          ? `<a href="${esc(it.result_url)}" target="_blank" rel="noopener"><img class="td-thumb" src="${esc(histThumbSrc)}" loading="lazy" decoding="async" data-orig="${esc(it.result_url)}" onerror="onThumbImgError(this,this.dataset.orig,false)" /></a>`
+          : `<img class="td-thumb" src="${esc(histThumbSrc)}" loading="lazy" decoding="async" data-orig="${esc(it.result_url)}" onerror="onThumbImgError(this,this.dataset.orig,true)" />`)
       : '';
     const timeTxt = (it.finished_at || it.created_at || '').replace('T', ' ').slice(5, 16);
     const seedTxt = it.seed >= 0 ? `seed=${it.seed}` : '随机种子';
@@ -12367,38 +12595,41 @@ function initSwapSeekSync() {
 }
 
 function setSwapStage(m) {
-  const prevIds = !document.getElementById('sw-xray-box')?.classList.contains('hidden')
-    ? ['vidXrayOut', 'vidXrayOrig']
-    : (!document.getElementById('sw-curt-box')?.classList.contains('hidden')
-        ? ['vidCurtOut', 'vidCurtOrig']
-        : ['vidSwapOut', 'vidSwapOrig']);
+  const prevIds = _activeSwapVideoPair(swapStageMode).slice().reverse();
   let curTime = 0;
   let wasPlaying = false;
   for (const id of prevIds) {
     const v = document.getElementById(id);
-    if (v && v.src) {
+    if (v && v.getAttribute('src')) {
       if (v.currentTime > 0) curTime = v.currentTime;
       if (!v.paused && !v.ended) wasPlaying = true;
       break;
     }
   }
+  swapStageMode = ['side', 'curtain', 'xray'].includes(m) ? m : 'side';
   pauseAllStageVideos();
-  document.getElementById('swm-side')?.classList.toggle('active', m === 'side');
-  document.getElementById('swm-curt')?.classList.toggle('active', m === 'curtain');
-  document.getElementById('swm-xray')?.classList.toggle('active', m === 'xray');
-  document.getElementById('sw-side-box')?.classList.toggle('hidden', m !== 'side');
-  document.getElementById('sw-curt-box')?.classList.toggle('hidden', m !== 'curtain');
-  document.getElementById('sw-xray-box')?.classList.toggle('hidden', m !== 'xray');
-  if (m === 'xray') updateXrayOpacity();
-  initSwapSeekSync();
-  const nextIds = m === 'xray'
-    ? ['vidXrayOrig', 'vidXrayOut']
-    : (m === 'curtain' ? ['vidCurtOrig', 'vidCurtOut'] : ['vidSwapOrig', 'vidSwapOut']);
+  document.getElementById('swm-side')?.classList.toggle('active', swapStageMode === 'side');
+  document.getElementById('swm-curt')?.classList.toggle('active', swapStageMode === 'curtain');
+  document.getElementById('swm-xray')?.classList.toggle('active', swapStageMode === 'xray');
+  document.getElementById('sw-side-box')?.classList.toggle('hidden', swapStageMode !== 'side');
+  document.getElementById('sw-curt-box')?.classList.toggle('hidden', swapStageMode !== 'curtain');
+  document.getElementById('sw-xray-box')?.classList.toggle('hidden', swapStageMode !== 'xray');
+  if (swapStageMode === 'xray') updateXrayOpacity();
+  if (activeStageItem && activeStageItem.kind === 'swap') {
+    _syncSwapStageVideoSources(activeStageItem);
+  } else {
+    initSwapSeekSync();
+  }
+  const nextIds = _activeSwapVideoPair(swapStageMode);
   nextIds.forEach(id => {
     const v = document.getElementById(id);
-    if (v && v.src) {
-      try { if (Number.isFinite(curTime)) v.currentTime = curTime; } catch {}
-      if (wasPlaying) v.play().catch(() => {});
+    if (v && v.getAttribute('src')) {
+      const applyResume = () => {
+        try { if (Number.isFinite(curTime) && curTime > 0) v.currentTime = curTime; } catch {}
+        if (wasPlaying) v.play().catch(() => {});
+      };
+      if (v.readyState >= 1) applyResume();
+      else v.addEventListener('loadedmetadata', applyResume, { once: true });
     }
   });
 }
@@ -14028,8 +14259,35 @@ function resetWorkspacePrefs() {
   }
 }
 
-/* ================= INIT ================= */
-window.addEventListener?.('beforeunload', () => { saveWorkspacePrefs(true); });
+/* ================= INIT & TAB VISIBILITY GPU RELEASE ================= */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (_swapPipState?.active) return;
+    _suspendedStageTimes = {};
+    STAGE_VIDEO_IDS.forEach(id => {
+      const v = document.getElementById(id);
+      if (v && v.getAttribute('src') && Number.isFinite(v.currentTime) && v.currentTime > 0) {
+        _suspendedStageTimes[id] = v.currentTime;
+      }
+    });
+    releaseStageVideos();
+    _stageSuspendedForHidden = true;
+  } else if (_stageSuspendedForHidden) {
+    _stageSuspendedForHidden = false;
+    renderActiveStage();
+    const saved = _suspendedStageTimes;
+    _suspendedStageTimes = {};
+    Object.entries(saved).forEach(([id, t]) => {
+      const v = document.getElementById(id);
+      if (!v || !v.getAttribute('src') || !Number.isFinite(t) || t <= 0) return;
+      const restore = () => { try { v.currentTime = t; } catch {} };
+      if (v.readyState >= 1) restore();
+      else v.addEventListener('loadedmetadata', restore, { once: true });
+    });
+  }
+});
+window.addEventListener?.('pagehide', () => { releaseVideosIn(document); });
+window.addEventListener?.('beforeunload', () => { saveWorkspacePrefs(true); releaseVideosIn(document); });
 window.addEventListener('DOMContentLoaded', async () => {
   syncThemeControls();
   try {

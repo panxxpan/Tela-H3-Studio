@@ -31,7 +31,7 @@ import threading
 import time
 import traceback
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 import uuid
 import webbrowser
 import zipfile
@@ -12847,6 +12847,137 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
         pass
 
 
+_THUMB_CACHE_MAX_FILES = 1500
+_THUMB_LOCKS_GUARD = threading.Lock()
+_THUMB_KEY_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _thumb_cache_dir() -> Path:
+    d = OUTPUT_DIR / "cache" / "thumbs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _thumb_url_for_output(output_url: str, width: int = 360, version: int | None = None) -> str:
+    raw = str(output_url or "").strip()
+    if not raw.startswith("/outputs/"):
+        return ""
+    url = f"/api/thumb?src={quote(raw, safe='/')}&w={int(width)}"
+    if version:
+        url += f"&v={int(version)}"
+    return url
+
+
+def _resolve_thumb_source(src: str) -> tuple[Path, str]:
+    raw = unquote(str(src or "").strip())
+    if not raw.startswith("/outputs/"):
+        raise HTTPException(status_code=400, detail="无效的缩略图路径")
+    rel = raw[len("/outputs/"):].lstrip("/")
+    if not rel or ".." in Path(rel).parts or rel.startswith(("/", "\\")) or Path(rel).is_absolute():
+        raise HTTPException(status_code=400, detail="无效的缩略图路径")
+    out_root = OUTPUT_DIR.resolve()
+    cache_root = (OUTPUT_DIR / "cache").resolve()
+    target = (out_root / rel).resolve()
+    if not target.is_relative_to(out_root) or target == out_root or target.is_relative_to(cache_root):
+        raise HTTPException(status_code=400, detail="不允许访问该路径")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="找不到源文件")
+    return target, target.relative_to(out_root).as_posix()
+
+
+def _prune_thumb_cache_if_needed(cache_dir: Path) -> None:
+    try:
+        files = [p for p in cache_dir.iterdir() if p.is_file() and p.suffix.lower() == ".jpg"]
+        if len(files) <= _THUMB_CACHE_MAX_FILES:
+            return
+        files.sort(key=lambda p: p.stat().st_mtime)
+        for old in files[: len(files) - _THUMB_CACHE_MAX_FILES + 200]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _generate_thumb_jpeg(target: Path, dst_path: Path, max_side: int) -> bool:
+    ext = target.suffix.lower()
+    tmp_path = dst_path.with_name(f".{dst_path.stem}.{os.getpid()}.{threading.get_ident()}.tmp.jpg")
+    try:
+        if ext in _IMAGE_EXTS:
+            try:
+                from PIL import Image, ImageOps
+
+                with Image.open(target) as im:
+                    im = ImageOps.exif_transpose(im)
+                    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                        bg = Image.new("RGB", im.size, (15, 23, 42))
+                        rgba = im.convert("RGBA")
+                        bg.paste(rgba, mask=rgba.split()[-1])
+                        out_im = bg
+                    else:
+                        out_im = im.convert("RGB")
+                    out_im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+                    out_im.save(tmp_path, format="JPEG", quality=82, optimize=True)
+                if tmp_path.is_file() and tmp_path.stat().st_size > 0:
+                    os.replace(tmp_path, dst_path)
+                    return True
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+        if ext in _VIDEO_EXTS or ext in _IMAGE_EXTS:
+            ffmpeg = find_tool("ffmpeg")
+            if not ffmpeg:
+                return False
+            vf = f"scale='min({max_side},iw)':'min({max_side},ih)':force_original_aspect_ratio=decrease"
+            proc = subprocess.run(
+                [
+                    ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                    "-i", str(target),
+                    "-frames:v", "1",
+                    "-vf", vf,
+                    "-q:v", "4",
+                    str(tmp_path),
+                ],
+                capture_output=True,
+                timeout=12,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+            if proc.returncode == 0 and tmp_path.is_file() and tmp_path.stat().st_size > 0:
+                os.replace(tmp_path, dst_path)
+                return True
+        return False
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+@app.get("/api/thumb")
+def api_thumb(src: str = Query(...), w: int = Query(360, ge=96, le=720), v: str = Query("")) -> FileResponse:
+    target, rel_posix = _resolve_thumb_source(src)
+    ext = target.suffix.lower()
+    if ext not in _IMAGE_EXTS and ext not in _VIDEO_EXTS:
+        raise HTTPException(status_code=400, detail="不支持生成缩略图的文件类型")
+    st = target.stat()
+    key_seed = f"{rel_posix}|{st.st_mtime_ns}|{st.st_size}|{w}"
+    cache_key = hashlib.sha1(key_seed.encode("utf-8", errors="replace")).hexdigest()[:24]
+    cache_dir = _thumb_cache_dir()
+    cache_path = cache_dir / f"{cache_key}.jpg"
+    headers = {"Cache-Control": "public, max-age=604800" if v else "no-cache"}
+    if cache_path.is_file() and cache_path.stat().st_size > 0:
+        return FileResponse(cache_path, media_type="image/jpeg", headers=headers)
+
+    with _THUMB_LOCKS_GUARD:
+        if len(_THUMB_KEY_LOCKS) > 512:
+            _THUMB_KEY_LOCKS.clear()
+        key_lock = _THUMB_KEY_LOCKS.setdefault(cache_key, threading.Lock())
+    with key_lock:
+        if not (cache_path.is_file() and cache_path.stat().st_size > 0):
+            ok = _generate_thumb_jpeg(target, cache_path, w)
+            if ok:
+                _prune_thumb_cache_if_needed(cache_dir)
+            elif ext in _IMAGE_EXTS:
+                return FileResponse(target, headers=headers)
+            else:
+                raise HTTPException(status_code=404, detail="无法生成视频缩略图")
+    return FileResponse(cache_path, media_type="image/jpeg", headers=headers)
+
+
 @app.get("/api/gallery")
 def api_gallery(kind: str = "", page: int = 0, page_size: int = 0) -> dict[str, Any]:
     want = (kind or "").strip().lower()
@@ -12899,16 +13030,19 @@ def api_gallery(kind: str = "", page: int = 0, page_size: int = 0) -> dict[str, 
             else:
                 g_aspect = str(params_meta.get("aspect") or ("9:16" if item_kind == "image" else "16:9"))
                 g_orient = "portrait" if g_aspect in ("9:16", "3:4") else ("square" if g_aspect == "1:1" else "landscape")
+            st_stat = p.stat()
+            item_url = f"/outputs/{folder}/{rel_posix}"
             folder_items.append({
                 "kind": item_kind,
                 "name": p.name,
                 "rel": rel_posix,
                 "path": str(p),
-                "url": f"/outputs/{folder}/{rel_posix}",
+                "url": item_url,
+                "thumb_url": _thumb_url_for_output(item_url, width=360, version=st_stat.st_mtime_ns),
                 "orig_url": f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file() else "",
-                "mtime": p.stat().st_mtime,
-                "time_str": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%m-%d %H:%M"),
-                "size_mb": round(p.stat().st_size / (1024**2), 2),
+                "mtime": st_stat.st_mtime,
+                "time_str": datetime.datetime.fromtimestamp(st_stat.st_mtime).strftime("%m-%d %H:%M"),
+                "size_mb": round(st_stat.st_size / (1024**2), 2),
                 "width": gw,
                 "height": gh,
                 "aspect": g_aspect,
