@@ -1179,3 +1179,140 @@ test('v0.4.15 features: gallery paging, clear preview, built-in recipe canvas pr
   const clearedWs=f.storage.get('tela.ui.workspace_prefs.v1');
   assert.ok(clearedWs===undefined||clearedWs==='');
 });
+
+test('auto-shutdown syncs task center control, shows error countdown banner, and prompts once on first launch', async () => {
+  const f = await fixture();
+  const html = read('studio/static/index.html');
+  const forms = new Map();
+  const makeEl = (id) => {
+    const classes = new Set();
+    const attrs = new Map();
+    const el = {
+      id,
+      value: '',
+      checked: false,
+      disabled: false,
+      textContent: '',
+      innerHTML: '',
+      options: [60, 180, 300, 600, 1800, 3600].map(v => ({ value: String(v), textContent: String(v) })),
+      selectedOptions: [],
+      style: {},
+      dataset: {},
+      classList: {
+        add(...xs) { xs.forEach(x => classes.add(x)); },
+        remove(...xs) { xs.forEach(x => classes.delete(x)); },
+        toggle(x, flg) { const on = flg === undefined ? !classes.has(x) : !!flg; if (on) classes.add(x); else classes.delete(x); return on; },
+        contains(x) { return classes.has(x); },
+      },
+      appendChild(child) { this.options.push(child); return child; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      closest() { return null; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      addEventListener() {},
+      focus() {},
+    };
+    return el;
+  };
+  const getEl = (id) => {
+    if (!forms.has(id)) forms.set(id, makeEl(id));
+    return forms.get(id);
+  };
+  const apiCalls = [];
+  let serverState = {
+    enabled: true,
+    delay_sec: 180,
+    delay_options: [60, 180, 300, 600, 1800, 3600],
+    scheduled: false,
+    deadline_epoch: 0,
+    remaining_sec: 0,
+    trigger_reason: '',
+    done_count: 0,
+    failed_count: 0,
+    last_error: '',
+    last_failed_title: '',
+    command_error: '',
+    os_supported: true,
+  };
+  f.context.document.documentElement = { classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, removeAttribute() {}, getAttribute: () => 'light' };
+  f.context.document.getElementById = getEl;
+  f.context.document.querySelectorAll = () => [];
+  f.context.document.querySelector = () => ({ after() {} });
+  f.context.document.createElement = (tag) => ({ tagName: tag.toUpperCase(), value: '', textContent: '' });
+  f.context.window.addEventListener = () => {};
+  f.context.setTimeout = () => 1;
+  f.context.clearTimeout = () => {};
+  f.context.setInterval = () => 1;
+  f.context.clearInterval = () => {};
+  f.context.EventSource = class { close() {} };
+  f.context.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    apiCalls.push({ url, method: opts.method || 'GET', body });
+    if (url === '/api/auto-shutdown' && opts.method === 'POST') {
+      if (Object.prototype.hasOwnProperty.call(body, 'enabled')) serverState.enabled = !!body.enabled;
+      if (Object.prototype.hasOwnProperty.call(body, 'delay_sec')) serverState.delay_sec = Number(body.delay_sec);
+      if (!serverState.enabled) serverState.scheduled = false;
+      return { ok: true, json: async () => ({ ok: true, auto_shutdown: { ...serverState } }) };
+    }
+    if (url === '/api/auto-shutdown/cancel') {
+      serverState.scheduled = false;
+      if (body?.disable) serverState.enabled = false;
+      return { ok: true, json: async () => ({ ok: true, auto_shutdown: { ...serverState } }) };
+    }
+    if (url === '/api/preview-cmd') {
+      return { ok: true, json: async () => ({ has_errors: false, has_warnings: false, conflicts: [], vram_plan: { level: 'ok', summary: 'OK' } }) };
+    }
+    if (url === '/api/generate/video') {
+      return { ok: true, json: async () => ({ ok: true, queued: 1, queue: { paused: false, active: null, pending: [], pending_count: 0, total_queued: 1, history_count: 0 }, auto_shutdown: { ...serverState } }) };
+    }
+    if (url === '/api/prompts') {
+      return { ok: true, json: async () => ({ temp: [], saved: [] }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  f.context.I18n = f.i18n;
+  vm.runInContext(script, f.context);
+
+  // 1. Apply initial enabled state -> task center drawer control reflects state cleanly
+  vm.runInContext(`applyAutoShutdownState(${JSON.stringify(serverState)});`, f.context);
+  assert.equal(getEl('tdAutoShutdownToggle').checked, true);
+  assert.equal(getEl('tdAutoShutdownDelay').value, '180');
+  assert.equal(getEl('tdAutoShutdownBar').classList.contains('on'), true);
+  assert.equal(html.includes('id="topAutoShutdownBar"'), false);
+  assert.ok(html.includes('需保持程序后台开启'));
+
+  // 2. First launch with auto-shutdown enabled opens confirmation modal before submitting
+  vm.runInContext(`appStatus={version:'0.4.15',config:{models_dir:'D:/M'},env:{},models:{available_dit:[],available_loras:[],available_refmods:[]}};task='video';mode='beginner';modelReadiness={ready:true,reasons:[]};state.video.submode='standard';state.video.prompt='A sunrise over mountains';`, f.context);
+  await vm.runInContext(`submitGeneration(false, false);`, f.context);
+  assert.equal(getEl('autoShutdownConfirmModal').classList.contains('open'), true, 'toast was: ' + getEl('toast').textContent);
+  assert.ok(getEl('shutdownConfirmDesc').textContent.includes('保持本程序在后台一直开启'));
+  assert.equal(apiCalls.filter(c => c.url === '/api/generate/video').length, 0);
+
+  // Keep enabled and proceed -> submits once and suppresses subsequent prompts in this session
+  await vm.runInContext(`confirmAutoShutdownLaunch(false);`, f.context);
+  assert.equal(getEl('autoShutdownConfirmModal').classList.contains('open'), false);
+  assert.equal(apiCalls.filter(c => c.url === '/api/generate/video').length, 1);
+
+  await vm.runInContext(`submitGeneration(false, true);`, f.context);
+  assert.equal(getEl('autoShutdownConfirmModal').classList.contains('open'), false);
+  assert.equal(apiCalls.filter(c => c.url === '/api/generate/video').length, 2);
+
+  // 3. Countdown banner renders error warning clearly when a queued task failed
+  vm.runInContext(`applyAutoShutdownState({ enabled: true, delay_sec: 180, scheduled: true, remaining_sec: 95, trigger_reason: 'completed_with_errors', done_count: 1, failed_count: 1, last_error: 'CUDA out of memory', last_failed_title: 'Shot 2', command_error: '' });`, f.context);
+  assert.equal(getEl('shutdownBanner').classList.contains('hidden'), false);
+  assert.equal(getEl('shutdownBanner').classList.contains('is-error'), true);
+  assert.equal(getEl('shutdownBannerTimer').textContent, '01:35');
+  assert.ok(getEl('shutdownBannerTitle').textContent.includes('1 项任务报错失败'));
+  assert.ok(getEl('shutdownBannerSub').textContent.includes('CUDA out of memory'));
+
+  // 4. Cancel & disable via banner button hits /api/auto-shutdown/cancel and hides banner
+  await vm.runInContext(`cancelAutoShutdown(true);`, f.context);
+  const cancelCall = apiCalls.find(c => c.url === '/api/auto-shutdown/cancel');
+  assert.ok(cancelCall);
+  assert.equal(cancelCall.body.disable, true);
+  assert.equal(getEl('shutdownBanner').classList.contains('hidden'), true);
+  assert.equal(getEl('tdAutoShutdownToggle').checked, false);
+});

@@ -1242,6 +1242,82 @@
   html[data-theme="dark"] .refine-hint-box { background: rgba(59, 130, 246, 0.12); border-color: rgba(59, 130, 246, 0.35); color: #93C5FD; }
   html[data-theme="dark"] .shots-gref-box,
   html[data-theme="dark"] .shot-ref-pill { background: #111827; border-color: var(--line); }
+
+  /* ================= AUTO-SHUTDOWN CONTROLS & BANNER ================= */
+  .td-shutdown-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 12px; border-radius: 10px;
+    background: var(--soft); border: 1px solid var(--line);
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .td-shutdown-bar.on { background: #FFFBEB; border-color: #F59E0B; }
+  .td-shutdown-bar.armed { background: #FEF2F2; border-color: #EF4444; }
+  .td-notify-bar.on { background: #EFF6FF; border-color: #3B82F6; }
+  .td-shutdown-main { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .td-shutdown-main input[type="checkbox"] {
+    width: 15px; height: 15px; margin: 0; accent-color: #D97706; cursor: pointer; flex-shrink: 0;
+  }
+  .td-notify-bar .td-shutdown-main input[type="checkbox"] { accent-color: #2563EB; }
+  .td-shutdown-title { font-size: 12.5px; font-weight: 700; color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+  .td-shutdown-sub { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; }
+  .td-shutdown-ctrl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .td-shutdown-ctrl select { width: auto; padding: 4px 8px; font-size: 12px; border-radius: 7px; }
+  .td-shutdown-live {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding-top: 8px; margin-top: 2px; border-top: 1px dashed rgba(239, 68, 68, 0.35);
+    font-size: 12px; color: #991B1B;
+  }
+
+  .shutdown-banner {
+    background: linear-gradient(90deg, #FFFBEB 0%, #FEF3C7 100%);
+    border-bottom: 1.5px solid #F59E0B;
+    color: #78350F;
+    padding: 10px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    position: sticky; top: var(--topbar-h, 54px); z-index: 41;
+  }
+  .shutdown-banner.is-error {
+    background: linear-gradient(90deg, #FEF2F2 0%, #FEE2E2 100%);
+    border-bottom-color: #EF4444;
+    color: #7F1D1D;
+  }
+  .shutdown-banner-l { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+  .shutdown-timer {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 64px; padding: 3px 10px; border-radius: 99px;
+    background: #D97706; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 0.4px;
+    flex-shrink: 0;
+  }
+  .shutdown-banner.is-error .shutdown-timer { background: #DC2626; }
+  .shutdown-banner-title { font-size: 13.5px; font-weight: 700; }
+  .shutdown-banner-sub { font-size: 12px; opacity: 0.9; margin-top: 2px; word-break: break-word; }
+  .shutdown-banner-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+  .btn-shutdown-abort {
+    background: #16A34A; color: #fff; border: 1px solid #15803D; font-weight: 700;
+  }
+  .btn-shutdown-abort:hover { background: #15803D; border-color: #166534; color: #fff; }
+
+  .shutdown-modal-note {
+    background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 10px;
+    padding: 12px 14px; color: #78350F; font-size: 13px; line-height: 1.6;
+  }
+
+  html[data-theme="dark"] .td-shutdown-bar.on { background: rgba(245, 158, 11, 0.12); border-color: rgba(251, 191, 36, 0.45); }
+  html[data-theme="dark"] .td-shutdown-bar.armed { background: rgba(239, 68, 68, 0.14); border-color: rgba(248, 113, 113, 0.55); }
+  html[data-theme="dark"] .td-notify-bar.on { background: rgba(59, 130, 246, 0.14); border-color: rgba(96, 165, 250, 0.45); }
+  html[data-theme="dark"] .td-notify-bar .td-shutdown-main input[type="checkbox"] { accent-color: #3B82F6; }
+  html[data-theme="dark"] .td-shutdown-live { color: #FCA5A5; }
+  html[data-theme="dark"] .shutdown-banner {
+    background: linear-gradient(90deg, rgba(180, 83, 9, 0.34) 0%, rgba(146, 64, 14, 0.38) 100%);
+    border-bottom-color: #F59E0B; color: #FEF3C7;
+  }
+  html[data-theme="dark"] .shutdown-banner.is-error {
+    background: linear-gradient(90deg, rgba(153, 27, 27, 0.42) 0%, rgba(127, 29, 29, 0.46) 100%);
+    border-bottom-color: #F87171; color: #FEE2E2;
+  }
+  html[data-theme="dark"] .shutdown-modal-note {
+    background: rgba(245, 158, 11, 0.14); border-color: rgba(251, 191, 36, 0.45); color: #FDE68A;
+  }
 </style>
 <link rel="stylesheet" href="/static/i18n.css" />
 <script src="/static/i18n.js"></script>
@@ -1325,6 +1401,21 @@
     </div>
   </div>
 </aside>
+
+<!-- ================= AUTO-SHUTDOWN COUNTDOWN BANNER ================= -->
+<div class="shutdown-banner hidden" id="shutdownBanner" role="alert">
+  <div class="shutdown-banner-l">
+    <span class="shutdown-timer mono" id="shutdownBannerTimer" data-i18n-skip>01:00</span>
+    <div style="min-width:0;">
+      <div class="shutdown-banner-title" id="shutdownBannerTitle">全部任务已完成，系统即将自动关机</div>
+      <div class="shutdown-banner-sub" id="shutdownBannerSub">如需继续使用电脑，请点击右侧按钮立即取消关机。</div>
+    </div>
+  </div>
+  <div class="shutdown-banner-r">
+    <button type="button" class="btn btn-sm btn-shutdown-abort" id="btnAbortShutdown" onclick="cancelAutoShutdown(false)">立即取消关机</button>
+    <button type="button" class="btn btn-sm" id="btnAbortShutdownDisable" onclick="cancelAutoShutdown(true)">取消并关闭开关</button>
+  </div>
+</div>
 
 <!-- ================= LIVE TASK PROGRESS & TERMINAL BANNER ================= -->
 <div class="task-banner hidden" id="taskBanner">
@@ -3969,6 +4060,36 @@
 </div>
 
 <!-- ========================================================================= -->
+<!-- MODAL 3B: FIRST-LAUNCH AUTO-SHUTDOWN REMINDER                             -->
+<!-- ========================================================================= -->
+<div class="mask" id="autoShutdownConfirmModal" onclick="if(event.target===this)cancelAutoShutdownLaunchModal()">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-h">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        <div style="font-size:15.5px;font-weight:700;">已开启「任务完成后自动关机」</div>
+      </div>
+      <button class="btn btn-sm" onclick="cancelAutoShutdownLaunchModal()" data-i18n-key="action.close">关闭</button>
+    </div>
+    <div class="modal-b">
+      <div class="shutdown-modal-note">
+        <div id="shutdownConfirmLead" style="font-weight:700;margin-bottom:6px;">即将提交任务，请确认是否保持自动关机开启：</div>
+        <div id="shutdownConfirmDesc" style="white-space:pre-line;">当前队列全部任务结束后（包括任务报错失败，但不包括手动停止），系统将在预设倒计时后自动关机。
+期间请保持本程序在后台一直开启，提前关闭程序将无法触发定时关机。</div>
+      </div>
+      <div class="sub" style="margin-top:10px;">本次打开应用确认一次后，后续继续生成或加入队列将不再重复弹窗。</div>
+    </div>
+    <div class="modal-f">
+      <button type="button" class="btn" onclick="cancelAutoShutdownLaunchModal()">取消</button>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn" id="btnShutdownDisableProceed" onclick="confirmAutoShutdownLaunch(true)">关闭自动关机并继续</button>
+        <button type="button" class="btn" id="btnShutdownKeepProceed" style="background:#D97706;color:#fff;border:none;padding:8px 16px;font-weight:700;" onclick="confirmAutoShutdownLaunch(false)">保持开启并继续</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
 <!-- MODAL 4: GLOBAL SETTINGS                                                  -->
 <!-- ========================================================================= -->
 <div class="mask" id="settingsModal" onclick="if(event.target===this)closeModal('settingsModal')">
@@ -4267,6 +4388,50 @@
           <button type="button" class="btn btn-sm" id="btnQueuePause" onclick="toggleQueuePause()">暂停后续排队</button>
           <button type="button" class="btn btn-sm" onclick="clearPendingQueue()">清空待跑</button>
           <button type="button" class="btn btn-sm" onclick="refreshQueueAndHistory()">刷新</button>
+        </div>
+      </div>
+      <!-- DESKTOP NOTIFICATION: QUEUE DRAWER -->
+      <div class="td-shutdown-bar td-notify-bar on" id="tdQueueNotifyBar">
+        <label class="td-shutdown-main" for="tdQueueNotifyToggle" style="cursor:pointer;">
+          <input type="checkbox" id="tdQueueNotifyToggle" checked onchange="setQueueNotifyConfig({ enabled: this.checked })" />
+          <div style="min-width:0;">
+            <div class="td-shutdown-title">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span>队列完成后发送系统通知</span>
+            </div>
+            <div class="td-shutdown-sub">队列全部跑完清空时弹出 Windows 系统通知，汇总成功、失败数量与总耗时</div>
+          </div>
+        </label>
+        <div class="td-shutdown-ctrl">
+          <button type="button" class="btn btn-sm" id="btnTestQueueNotify" onclick="testQueueNotify()">测试通知</button>
+        </div>
+      </div>
+      <!-- AUTO-SHUTDOWN: QUEUE DRAWER -->
+      <div class="td-shutdown-bar" id="tdAutoShutdownBar">
+        <label class="td-shutdown-main" for="tdAutoShutdownToggle" style="cursor:pointer;">
+          <input type="checkbox" id="tdAutoShutdownToggle" onchange="setAutoShutdownConfig({ enabled: this.checked })" />
+          <div style="min-width:0;">
+            <div class="td-shutdown-title">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+              <span>全部任务完成后定时关机</span>
+            </div>
+            <div class="td-shutdown-sub">队列跑完触发（报错也触发，手动停止不触发），需保持程序后台开启</div>
+          </div>
+        </label>
+        <div class="td-shutdown-ctrl">
+          <span class="sub" style="font-size:11.5px;">倒计时</span>
+          <select id="tdAutoShutdownDelay" aria-label="队列关机倒计时长" onchange="setAutoShutdownConfig({ delay_sec: Number(this.value) })">
+            <option value="60" selected>1 分钟</option>
+            <option value="180">3 分钟</option>
+            <option value="300">5 分钟</option>
+            <option value="600">10 分钟</option>
+            <option value="1800">30 分钟</option>
+            <option value="3600">60 分钟</option>
+          </select>
+        </div>
+        <div class="td-shutdown-live hidden" id="tdAutoShutdownLive">
+          <span id="tdAutoShutdownLiveTxt">倒计时关机中</span>
+          <button type="button" class="btn btn-sm btn-shutdown-abort" onclick="cancelAutoShutdown(false)">取消关机</button>
         </div>
       </div>
       <div id="tdQueueList" style="display:flex;flex-direction:column;gap:8px;"></div>
@@ -4782,6 +4947,37 @@ let pendingShotRefmodAttach = null;
 let pendingSingleShotIdx = -1;
 
 let queueSnap = { paused: false, active: null, pending: [], pending_count: 0, total_queued: 0, history_count: 0, system_busy: false, system_title: '' };
+let autoShutdownState = {
+  enabled: false,
+  delay_sec: 60,
+  delay_options: [60, 180, 300, 600, 1800, 3600],
+  scheduled: false,
+  deadline_epoch: 0,
+  remaining_sec: 0,
+  trigger_reason: '',
+  done_count: 0,
+  failed_count: 0,
+  last_error: '',
+  last_failed_title: '',
+  command_error: '',
+  os_supported: true,
+};
+let _autoShutdownTickTimer = null;
+let _autoShutdownDeadlineMs = 0;
+let _autoShutdownLaunchConfirmed = false;
+let _pendingShutdownConfirmAction = null;
+let _lastAutoShutdownCmdErr = '';
+let queueNotifyState = {
+  enabled: true,
+  os_supported: true,
+  last_sent_at: 0,
+  last_title: '',
+  last_body: '',
+  last_done_count: 0,
+  last_failed_count: 0,
+  last_canceled_count: 0,
+  last_error: '',
+};
 let historyItems = [];
 let historySelected = new Set();
 let historySearchTimer = null;
@@ -5243,6 +5439,12 @@ async function loadStatus() {
     if (appStatus.queue) {
       applyQueueSnapshot(appStatus.queue);
       if (appStatus.queue.completion_seq != null) lastSeenCompletionSeq = Number(appStatus.queue.completion_seq) || 0;
+    }
+    if (appStatus.auto_shutdown) {
+      applyAutoShutdownState(appStatus.auto_shutdown);
+    }
+    if (appStatus.queue_notify) {
+      applyQueueNotifyState(appStatus.queue_notify);
     }
     if (appStatus.mcp) {
       mcpStatus = appStatus.mcp;
@@ -8992,10 +9194,15 @@ async function renderSingleShot(idx) {
       renderConflictsAndVram(pre);
       return toast(pre.conflicts?.find(c => c.severity === 'error')?.message || '单镜参数存在冲突');
     }
+    if (!ensureAutoShutdownLaunchConfirmed('queue', () => renderSingleShot(idx))) {
+      state.video.submode = prevSub;
+      return;
+    }
     const wasBusy = !!(queueSnap?.active || appStatus?.task?.running || (!queueSnap?.paused && (queueSnap?.pending_count || 0) > 0));
     pendingSingleShotIdx = idx;
     const res = await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(shotPayload) });
     if (res?.queue) applyQueueSnapshot(res.queue);
+    if (res?.auto_shutdown) applyAutoShutdownState(res.auto_shutdown);
     if (!sseSource) startTaskWatch(wasBusy);
     toast(`已加入单镜渲染：镜头 ${idx + 1}`);
   } catch (err) {
@@ -10698,6 +10905,10 @@ async function submitGeneration(skipWarningConfirm = false, queueMode = false) {
       return;
     }
 
+    if (!ensureAutoShutdownLaunchConfirmed(queueMode ? 'queue' : 'generate', () => submitGeneration(true, queueMode))) {
+      return;
+    }
+
     const wasBusy = !!(queueSnap?.active || appStatus?.task?.running || (!queueSnap?.paused && (queueSnap?.pending_count || 0) > 0));
     let res;
     if (task === 'swap') {
@@ -10710,6 +10921,7 @@ async function submitGeneration(skipWarningConfirm = false, queueMode = false) {
       res = await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
     }
     if (res?.queue) applyQueueSnapshot(res.queue);
+    if (res?.auto_shutdown) applyAutoShutdownState(res.auto_shutdown);
     loadPromptBank();
     if (!sseSource) startTaskWatch(wasBusy);
     const added = Number(res?.queued || 1);
@@ -11020,6 +11232,12 @@ function startTaskWatch(resume = false) {
       if (msg.queue_updated && msg.queue) {
         applyQueueSnapshot(msg.queue);
       }
+      if (msg.auto_shutdown_updated && msg.auto_shutdown) {
+        applyAutoShutdownState(msg.auto_shutdown);
+      }
+      if (msg.queue_notify_updated && msg.queue_notify) {
+        applyQueueNotifyState(msg.queue_notify);
+      }
       if (msg.queue_event === 'start') {
         resetTermLines();
         renderTelaHud([]);
@@ -11046,6 +11264,8 @@ function startTaskWatch(resume = false) {
       const st = await apiJson('/api/task');
       missedPolls = 0;
       if (st.queue) applyQueueSnapshot(st.queue);
+      if (st.auto_shutdown) applyAutoShutdownState(st.auto_shutdown);
+      if (st.queue_notify) applyQueueNotifyState(st.queue_notify);
       document.getElementById('taskTitle').textContent = st.title || '任务执行中';
       const isDownload = st.task_type === 'download';
       const downloadText = isDownload ? downloadTaskSummary(st) : '';
@@ -11114,6 +11334,9 @@ function startTaskWatch(resume = false) {
         }
         if (document.getElementById('taskDrawerModal')?.classList.contains('open')) {
           loadHistoryList();
+        }
+        if (autoShutdownState.enabled && !autoShutdownState.scheduled) {
+          refreshAutoShutdownState();
         }
         document.getElementById('taskSpin').classList.add('hidden');
         document.getElementById('btnCancelTask').classList.add('hidden');
@@ -11936,7 +12159,283 @@ async function refreshQueueAndHistory() {
     const q = await apiJson('/api/queue');
     applyQueueSnapshot(q);
   } catch {}
+  await refreshAutoShutdownState();
+  await refreshQueueNotifyState();
   await loadHistoryList();
+}
+
+/* ================= AUTO-SHUTDOWN AFTER QUEUE COMPLETION ================= */
+function formatShutdownCountdown(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function formatShutdownDelayLabel(sec) {
+  const s = Math.max(10, Math.round(Number(sec) || 60));
+  if (s < 60) return `${s} 秒`;
+  if (s % 60 === 0) return `${s / 60} 分钟`;
+  return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+}
+
+function _calcAutoShutdownRemainingSec() {
+  if (!autoShutdownState.scheduled) return 0;
+  if (_autoShutdownDeadlineMs > 0) {
+    return Math.max(0, Math.ceil((_autoShutdownDeadlineMs - Date.now()) / 1000));
+  }
+  return Math.max(0, Math.round(Number(autoShutdownState.remaining_sec) || 0));
+}
+
+function _syncAutoShutdownSelectOptions(selEl, delaySec) {
+  if (!selEl) return;
+  const valStr = String(delaySec);
+  const hasOpt = [...selEl.options].some(opt => opt.value === valStr);
+  if (!hasOpt) {
+    const opt = document.createElement('option');
+    opt.value = valStr;
+    opt.textContent = formatShutdownDelayLabel(delaySec);
+    selEl.appendChild(opt);
+  }
+  selEl.value = valStr;
+}
+
+function renderAutoShutdownUi() {
+  const enabled = !!autoShutdownState.enabled;
+  const scheduled = !!autoShutdownState.scheduled;
+  const delaySec = Number(autoShutdownState.delay_sec) || 60;
+  const remaining = _calcAutoShutdownRemainingSec();
+  const isError = autoShutdownState.trigger_reason === 'completed_with_errors' || Number(autoShutdownState.failed_count || 0) > 0;
+
+  const tdBar = document.getElementById('tdAutoShutdownBar');
+  const tdToggle = document.getElementById('tdAutoShutdownToggle');
+  const tdDelay = document.getElementById('tdAutoShutdownDelay');
+  const tdLive = document.getElementById('tdAutoShutdownLive');
+  const tdLiveTxt = document.getElementById('tdAutoShutdownLiveTxt');
+  if (tdToggle) tdToggle.checked = enabled;
+  _syncAutoShutdownSelectOptions(tdDelay, delaySec);
+  if (tdBar) {
+    tdBar.classList.toggle('on', enabled && !scheduled);
+    tdBar.classList.toggle('armed', scheduled);
+  }
+  if (tdLive) tdLive.classList.toggle('hidden', !scheduled);
+  if (tdLiveTxt && scheduled) {
+    const cd = formatShutdownCountdown(remaining);
+    tdLiveTxt.textContent = isError
+      ? `含 ${autoShutdownState.failed_count || 1} 项失败任务，将于 ${cd} 后自动关机`
+      : `全部任务已完成，将于 ${cd} 后自动关机`;
+  }
+
+  const banner = document.getElementById('shutdownBanner');
+  if (!banner) return;
+  if (!scheduled) {
+    banner.classList.add('hidden');
+    banner.classList.remove('is-error');
+    return;
+  }
+
+  banner.classList.remove('hidden');
+  banner.classList.toggle('is-error', isError);
+  const timerEl = document.getElementById('shutdownBannerTimer');
+  const titleEl = document.getElementById('shutdownBannerTitle');
+  const subEl = document.getElementById('shutdownBannerSub');
+  const cd = formatShutdownCountdown(remaining);
+  if (timerEl) timerEl.textContent = cd;
+  if (titleEl) {
+    if (isError) {
+      const fCnt = Number(autoShutdownState.failed_count || 1);
+      titleEl.textContent = `⚠️ 队列已结束（含 ${fCnt} 项任务报错失败，请留意），系统将于 ${cd} 后自动关机`;
+    } else {
+      titleEl.textContent = `全部任务已完成，系统将于 ${cd} 后自动关机`;
+    }
+  }
+  if (subEl) {
+    if (isError) {
+      const errDetail = String(autoShutdownState.last_error || autoShutdownState.last_failed_title || '').trim();
+      subEl.textContent = errDetail
+        ? `最近失败提示：${errDetail.slice(0, 140)}（如需排查，请立即点击右侧取消关机）`
+        : '队列中有任务执行失败，如需排查错误请立即点击右侧取消关机。';
+    } else {
+      subEl.textContent = '如需继续使用电脑，请点击右侧按钮立即取消关机；新任务加入队列也会自动中止关机。';
+    }
+  }
+}
+
+function applyAutoShutdownState(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  autoShutdownState = { ...autoShutdownState, ...snap };
+  if (autoShutdownState.scheduled) {
+    const remSec = Number(autoShutdownState.remaining_sec);
+    if (Number.isFinite(remSec) && remSec >= 0) {
+      _autoShutdownDeadlineMs = Date.now() + remSec * 1000;
+    } else if (Number(autoShutdownState.deadline_epoch) > 0) {
+      _autoShutdownDeadlineMs = Number(autoShutdownState.deadline_epoch) * 1000;
+    } else {
+      _autoShutdownDeadlineMs = Date.now() + (Number(autoShutdownState.delay_sec) || 60) * 1000;
+    }
+    if (!_autoShutdownTickTimer) {
+      _autoShutdownTickTimer = setInterval(() => {
+        renderAutoShutdownUi();
+      }, 1000);
+    }
+  } else {
+    _autoShutdownDeadlineMs = 0;
+    if (_autoShutdownTickTimer) {
+      clearInterval(_autoShutdownTickTimer);
+      _autoShutdownTickTimer = null;
+    }
+  }
+  if (autoShutdownState.command_error && autoShutdownState.command_error !== _lastAutoShutdownCmdErr) {
+    _lastAutoShutdownCmdErr = autoShutdownState.command_error;
+    toast(`定时关机执行失败：${autoShutdownState.command_error}`);
+  } else if (!autoShutdownState.command_error) {
+    _lastAutoShutdownCmdErr = '';
+  }
+  renderAutoShutdownUi();
+}
+
+async function refreshAutoShutdownState() {
+  try {
+    const snap = await apiJson('/api/auto-shutdown');
+    applyAutoShutdownState(snap);
+  } catch {}
+}
+
+/* ================= DESKTOP NOTIFICATION AFTER QUEUE COMPLETION ================= */
+function renderQueueNotifyUi() {
+  const enabled = !!queueNotifyState.enabled;
+  const bar = document.getElementById('tdQueueNotifyBar');
+  const toggle = document.getElementById('tdQueueNotifyToggle');
+  if (toggle) toggle.checked = enabled;
+  if (bar) bar.classList.toggle('on', enabled);
+}
+
+function applyQueueNotifyState(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  queueNotifyState = { ...queueNotifyState, ...snap };
+  renderQueueNotifyUi();
+}
+
+async function refreshQueueNotifyState() {
+  try {
+    const snap = await apiJson('/api/queue-notify');
+    applyQueueNotifyState(snap);
+  } catch {}
+}
+
+async function setQueueNotifyConfig(patch, opts = {}) {
+  const payload = {};
+  if (Object.prototype.hasOwnProperty.call(patch || {}, 'enabled')) payload.enabled = !!patch.enabled;
+  try {
+    const res = await apiJson('/api/queue-notify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res?.queue_notify) applyQueueNotifyState(res.queue_notify);
+    if (!opts.silent) {
+      toast(queueNotifyState.enabled
+        ? '已开启队列完成后系统通知'
+        : '已关闭队列完成后系统通知');
+    }
+  } catch (err) {
+    renderQueueNotifyUi();
+    toast(err.message);
+  }
+}
+
+async function testQueueNotify() {
+  const btn = document.getElementById('btnTestQueueNotify');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiJson('/api/queue-notify/test', { method: 'POST' });
+    if (res?.queue_notify) applyQueueNotifyState(res.queue_notify);
+    if (res?.ok) {
+      toast('已发送 Windows 系统通知，请查看桌面右下角');
+    } else {
+      toast(`系统通知发送失败：${res?.error || '请检查系统通知权限'}`);
+    }
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function setAutoShutdownConfig(patch, opts = {}) {
+  const payload = {};
+  if (Object.prototype.hasOwnProperty.call(patch || {}, 'enabled')) payload.enabled = !!patch.enabled;
+  if (Object.prototype.hasOwnProperty.call(patch || {}, 'delay_sec')) payload.delay_sec = Number(patch.delay_sec);
+  try {
+    const res = await apiJson('/api/auto-shutdown', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res?.auto_shutdown) applyAutoShutdownState(res.auto_shutdown);
+    if (!opts.silent) {
+      const delayLabel = formatShutdownDelayLabel(autoShutdownState.delay_sec);
+      if (Object.prototype.hasOwnProperty.call(payload, 'enabled')) {
+        toast(autoShutdownState.enabled
+          ? `已开启任务完成后自动关机（倒计时 ${delayLabel}，期间请保持本程序后台开启）`
+          : '已关闭任务完成后自动关机');
+      } else if (Object.prototype.hasOwnProperty.call(payload, 'delay_sec')) {
+        toast(`关机倒计时已设为 ${delayLabel}`);
+      }
+    }
+  } catch (err) {
+    renderAutoShutdownUi();
+    toast(err.message);
+  }
+}
+
+async function cancelAutoShutdown(disable = false) {
+  try {
+    const res = await apiJson('/api/auto-shutdown/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ disable: !!disable }),
+    });
+    if (res?.auto_shutdown) applyAutoShutdownState(res.auto_shutdown);
+    toast(disable ? '已取消定时关机并关闭自动关机开关' : '已取消本次定时关机');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+function ensureAutoShutdownLaunchConfirmed(actionKind, proceedFn) {
+  if (!autoShutdownState.enabled || _autoShutdownLaunchConfirmed) return true;
+  _pendingShutdownConfirmAction = proceedFn;
+  const delayLabel = formatShutdownDelayLabel(autoShutdownState.delay_sec);
+  const leadEl = document.getElementById('shutdownConfirmLead');
+  const descEl = document.getElementById('shutdownConfirmDesc');
+  if (leadEl) {
+    leadEl.textContent = actionKind === 'queue'
+      ? '即将加入任务队列，当前已开启「完成后自动关机」：'
+      : '即将开始生成任务，当前已开启「完成后自动关机」：';
+  }
+  if (descEl) {
+    descEl.textContent = `全部排队任务结束后（含任务报错失败，但不含手动停止），电脑将在 ${delayLabel} 后自动关机。\n期间请保持本程序在后台一直开启，提前关闭程序将无法触发定时关机。请确认是否继续？`;
+  }
+  openModal('autoShutdownConfirmModal');
+  return false;
+}
+
+function cancelAutoShutdownLaunchModal() {
+  _pendingShutdownConfirmAction = null;
+  closeModal('autoShutdownConfirmModal');
+}
+
+async function confirmAutoShutdownLaunch(disableFirst) {
+  const cb = _pendingShutdownConfirmAction;
+  _pendingShutdownConfirmAction = null;
+  closeModal('autoShutdownConfirmModal');
+  if (disableFirst) {
+    await setAutoShutdownConfig({ enabled: false }, { silent: true });
+    toast('已关闭自动关机，继续提交任务');
+  } else {
+    _autoShutdownLaunchConfirmed = true;
+  }
+  if (typeof cb === 'function') {
+    await cb();
+  }
 }
 
 function _kindBadgeLabel(kind) {
@@ -12197,9 +12696,11 @@ function renderHistoryPane() {
 }
 
 async function rerunHistoryTask(id) {
+  if (!ensureAutoShutdownLaunchConfirmed('queue', () => rerunHistoryTask(id))) return;
   try {
     const res = await apiJson(`/api/history/${encodeURIComponent(id)}/rerun`, { method: 'POST' });
     if (res.queue) applyQueueSnapshot(res.queue);
+    if (res.auto_shutdown) applyAutoShutdownState(res.auto_shutdown);
     if (!sseSource) startTaskWatch(true);
     switchTaskDrawerTab('queue');
     toast('已按原参数重新加入批量队列');

@@ -524,10 +524,14 @@ class BatchQueueController:
         run_render_item: Callable[[dict[str, Any]], dict[str, Any]],
         on_queue_change: Callable[[dict[str, Any]], None] | None = None,
         max_remote_pending: int = 20,
+        on_task_finished: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+        on_enqueue: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.history_store = history_store
         self._run_render_item = run_render_item
         self._on_queue_change = on_queue_change
+        self._on_task_finished = on_task_finished
+        self._on_enqueue = on_enqueue
         self.max_remote_pending = max(1, int(max_remote_pending))
 
         self._lock = threading.Lock()
@@ -548,6 +552,24 @@ class BatchQueueController:
 
     def _notify(self, snap: dict[str, Any]) -> None:
         cb = self._on_queue_change
+        if cb is None:
+            return
+        try:
+            cb(snap)
+        except Exception:
+            pass
+
+    def _notify_task_finished(self, completed_item: dict[str, Any], snap: dict[str, Any]) -> None:
+        cb = self._on_task_finished
+        if cb is None:
+            return
+        try:
+            cb(completed_item, snap)
+        except Exception:
+            pass
+
+    def _notify_enqueue(self, snap: dict[str, Any]) -> None:
+        cb = self._on_enqueue
         if cb is None:
             return
         try:
@@ -707,10 +729,12 @@ class BatchQueueController:
                 self._apply_outcome_locked(item, outcome, elapsed)
                 self.history_store.prepend(public_task(item, include_params=True, sanitize_paths=False))
                 self._completion_seq += 1
-                self.last_completed = public_task(item, include_params=False, sanitize_paths=False)
+                completed_pub = public_task(item, include_params=False, sanitize_paths=False)
+                self.last_completed = completed_pub
                 self.active = None
                 snap_done = self._snapshot_locked()
             prior_in_pump = True
+            self._notify_task_finished(completed_pub, snap_done)
             self._notify(snap_done)
 
     def acquire_system_task(self, title: str) -> None:
@@ -812,6 +836,7 @@ class BatchQueueController:
             pub = public_task(entry, include_params=True, sanitize_paths=False)
             self._maybe_start_worker_locked()
             snap = self._snapshot_locked()
+        self._notify_enqueue(snap)
         self._notify(snap)
         return pub
 
@@ -874,6 +899,7 @@ class BatchQueueController:
                 pubs.append(public_task(entry, include_params=True, sanitize_paths=False))
             self._maybe_start_worker_locked()
             snap = self._snapshot_locked()
+        self._notify_enqueue(snap)
         self._notify(snap)
         return pubs
 

@@ -88,6 +88,12 @@ from studio.updater import (
     stage_archive_for_apply,
     validate_update_archive,
 )
+from studio.auto_shutdown import (
+    AutoShutdownController,
+    DEFAULT_AUTO_SHUTDOWN_DELAY_SEC,
+    normalize_auto_shutdown_delay,
+)
+from studio.desktop_notify import QueueNotifyController
 from studio.task_queue import (
     BatchQueueController,
     KIND_TO_FOLDER,
@@ -500,6 +506,9 @@ def load_config() -> dict[str, Any]:
         "mcp_lan_port": DEFAULT_MCP_PORT,
         "mcp_lan_token": "",
         "expert_override_default": False,
+        "auto_shutdown_enabled": False,
+        "auto_shutdown_delay_sec": DEFAULT_AUTO_SHUTDOWN_DELAY_SEC,
+        "queue_notify_enabled": True,
     }
     with _CONFIG_IO_LOCK:
         if CONFIG_FILE.is_file():
@@ -526,6 +535,12 @@ def load_config() -> dict[str, Any]:
     cfg["extra_models_dirs"] = _normalize_extra_models_dirs(cfg.get("extra_models_dirs"), str(cfg.get("models_dir") or ""))
     cfg["model_download_source"] = _normalize_model_download_source(cfg.get("model_download_source"))
     cfg["expert_override_default"] = bool(cfg.get("expert_override_default", False))
+    cfg["auto_shutdown_enabled"] = bool(cfg.get("auto_shutdown_enabled", False))
+    cfg["auto_shutdown_delay_sec"] = normalize_auto_shutdown_delay(
+        cfg.get("auto_shutdown_delay_sec"),
+        default=DEFAULT_AUTO_SHUTDOWN_DELAY_SEC,
+    )
+    cfg["queue_notify_enabled"] = bool(cfg.get("queue_notify_enabled", True))
     port_v = _safe_int(cfg.get("mcp_lan_port"), DEFAULT_MCP_PORT)
     cfg["mcp_lan_port"] = port_v if 1024 <= port_v <= 65535 else DEFAULT_MCP_PORT
     return cfg
@@ -2562,11 +2577,40 @@ def _broadcast_queue_change(snap: dict[str, Any]) -> None:
     TASKS._broadcast(payload)
 
 
+def _broadcast_auto_shutdown_change(snap: dict[str, Any]) -> None:
+    TASKS._broadcast({"auto_shutdown_updated": True, "auto_shutdown": snap})
+
+
+def _broadcast_queue_notify_change(snap: dict[str, Any]) -> None:
+    TASKS._broadcast({"queue_notify_updated": True, "queue_notify": snap})
+
+
+_BOOT_AUTO_SHUTDOWN_CFG = load_config()
+AUTO_SHUTDOWN = AutoShutdownController(
+    enabled=bool(_BOOT_AUTO_SHUTDOWN_CFG.get("auto_shutdown_enabled", False)),
+    delay_sec=int(_BOOT_AUTO_SHUTDOWN_CFG.get("auto_shutdown_delay_sec", DEFAULT_AUTO_SHUTDOWN_DELAY_SEC)),
+    on_change=_broadcast_auto_shutdown_change,
+    on_log=TASKS.log,
+)
+QUEUE_NOTIFY = QueueNotifyController(
+    enabled=bool(_BOOT_AUTO_SHUTDOWN_CFG.get("queue_notify_enabled", True)),
+    on_change=_broadcast_queue_notify_change,
+    on_log=TASKS.log,
+)
+
+
+def _on_queue_task_finished(completed_item: dict[str, Any], queue_snap: dict[str, Any]) -> None:
+    AUTO_SHUTDOWN.on_task_finished(completed_item, queue_snap)
+    QUEUE_NOTIFY.on_task_finished(completed_item, queue_snap)
+
+
 QUEUE_CTRL = BatchQueueController(
     history_store=TASK_HISTORY,
     run_render_item=TASKS.run_queued_render,
     on_queue_change=_broadcast_queue_change,
     max_remote_pending=20,
+    on_task_finished=_on_queue_task_finished,
+    on_enqueue=lambda _snap: AUTO_SHUTDOWN.on_queue_enqueue(),
 )
 MCP_SERVER = McpServerManager()
 app = FastAPI(title="Tela Studio", version=STUDIO_VERSION)
@@ -10214,6 +10258,19 @@ class QueuePauseReq(BaseModel):
     paused: bool = False
 
 
+class AutoShutdownConfigReq(BaseModel):
+    enabled: bool | None = None
+    delay_sec: int | None = None
+
+
+class AutoShutdownCancelReq(BaseModel):
+    disable: bool = False
+
+
+class QueueNotifyConfigReq(BaseModel):
+    enabled: bool | None = None
+
+
 class QueueReorderReq(BaseModel):
     direction: str = "up"  # up | down | top
 
@@ -10682,6 +10739,8 @@ def api_status() -> dict[str, Any]:
         "models": scan,
         "update": _build_update_local_meta(cfg, doctor),
         "queue": QUEUE_CTRL.snapshot(),
+        "auto_shutdown": AUTO_SHUTDOWN.snapshot(),
+        "queue_notify": QUEUE_NOTIFY.snapshot(),
         "mcp": _build_mcp_status(cfg),
         "task": {
             "running": TASKS.running,
@@ -10747,6 +10806,8 @@ def api_task_state() -> dict[str, Any]:
         "last_result": TASKS.last_result,
         "download_items": TASKS.download_snapshot(),
         "queue": QUEUE_CTRL.snapshot(),
+        "auto_shutdown": AUTO_SHUTDOWN.snapshot(),
+        "queue_notify": QUEUE_NOTIFY.snapshot(),
     }
 
 
@@ -10786,6 +10847,14 @@ async def api_logs_stream() -> StreamingResponse:
             q.put_nowait({"hud_status": hud_status_snap})
         except queue.Full:
             pass
+    try:
+        q.put_nowait({"auto_shutdown_updated": True, "auto_shutdown": AUTO_SHUTDOWN.snapshot()})
+    except queue.Full:
+        pass
+    try:
+        q.put_nowait({"queue_notify_updated": True, "queue_notify": QUEUE_NOTIFY.snapshot()})
+    except queue.Full:
+        pass
     TASKS.subscribers.append(q)
 
     async def event_gen():
@@ -15940,6 +16009,8 @@ def _enqueue_render_batch(
         "queued": len(queued_tasks),
         "tasks": queued_tasks,
         "queue": QUEUE_CTRL.snapshot(),
+        "auto_shutdown": AUTO_SHUTDOWN.snapshot(),
+        "queue_notify": QUEUE_NOTIFY.snapshot(),
     }
 
 
@@ -16173,7 +16244,55 @@ def api_queue_remove(task_id: str) -> dict[str, Any]:
 @app.post("/api/queue/clear")
 def api_queue_clear() -> dict[str, Any]:
     cleared = QUEUE_CTRL.clear_pending()
-    return {"ok": True, "cleared": cleared, "queue": QUEUE_CTRL.snapshot()}
+    snap = QUEUE_CTRL.snapshot()
+    QUEUE_NOTIFY.on_queue_cleared(cleared, snap)
+    return {"ok": True, "cleared": cleared, "queue": snap}
+
+
+@app.get("/api/queue-notify")
+def api_get_queue_notify() -> dict[str, Any]:
+    return QUEUE_NOTIFY.snapshot()
+
+
+@app.post("/api/queue-notify")
+def api_set_queue_notify(req: QueueNotifyConfigReq) -> dict[str, Any]:
+    snap = QUEUE_NOTIFY.configure(enabled=req.enabled)
+    cfg = load_config()
+    cfg["queue_notify_enabled"] = bool(snap["enabled"])
+    save_config(cfg)
+    return {"ok": True, "queue_notify": snap}
+
+
+@app.post("/api/queue-notify/test")
+def api_test_queue_notify() -> dict[str, Any]:
+    ok, err, snap = QUEUE_NOTIFY.send_test()
+    return {"ok": ok, "error": err, "queue_notify": snap}
+
+
+@app.get("/api/auto-shutdown")
+def api_get_auto_shutdown() -> dict[str, Any]:
+    return AUTO_SHUTDOWN.snapshot()
+
+
+@app.post("/api/auto-shutdown")
+def api_set_auto_shutdown(req: AutoShutdownConfigReq) -> dict[str, Any]:
+    snap = AUTO_SHUTDOWN.configure(enabled=req.enabled, delay_sec=req.delay_sec)
+    cfg = load_config()
+    cfg["auto_shutdown_enabled"] = bool(snap["enabled"])
+    cfg["auto_shutdown_delay_sec"] = int(snap["delay_sec"])
+    save_config(cfg)
+    return {"ok": True, "auto_shutdown": snap}
+
+
+@app.post("/api/auto-shutdown/cancel")
+def api_cancel_auto_shutdown(req: AutoShutdownCancelReq | None = None) -> dict[str, Any]:
+    disable = bool(req.disable) if req is not None else False
+    snap = AUTO_SHUTDOWN.cancel_scheduled(disable=disable, reason="user")
+    if disable:
+        cfg = load_config()
+        cfg["auto_shutdown_enabled"] = False
+        save_config(cfg)
+    return {"ok": True, "auto_shutdown": snap}
 
 
 @app.get("/api/history")
