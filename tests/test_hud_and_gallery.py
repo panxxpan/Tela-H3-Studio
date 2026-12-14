@@ -259,6 +259,60 @@ class TelaHudAndGalleryTests(unittest.TestCase):
                 after_del = studio_app.api_delete_saved_prompt(saved_id)
                 self.assertEqual(len(after_del["saved"]), 0)
 
+    def test_gallery_star_toggle_delete_cleanup_and_elapsed_backfill(self):
+        import json as _json
+
+        with TemporaryDirectory() as td:
+            out = Path(td) / "outputs"
+            for sub in ("swaps", "videos", "images", "upscales"):
+                (out / sub).mkdir(parents=True)
+            vid = out / "videos" / "vid_demo.mp4"
+            vid.write_bytes(b"mp4bytes")
+            (out / "videos" / "vid_demo.meta.json").write_text(
+                _json.dumps({"kind": "video", "created_at": "2026-12-14T14:30:00", "size": "1280x544"}),
+                encoding="utf-8",
+            )
+            stars_file = Path(td) / "studio_gallery_stars.json"
+            hist_file = Path(td) / "studio_task_history.json"
+            hist_store = studio_app.TaskHistoryStore(hist_file, max_items=20)
+            hist_store.prepend({
+                "id": "t1",
+                "kind": "video",
+                "status": "done",
+                "output_name": "vid_demo.mp4",
+                "output_rel": "vid_demo.mp4",
+                "elapsed_sec": 628.4,
+                "elapsed_text": "10 分 28 秒",
+            })
+
+            with patch.object(studio_app, "OUTPUT_DIR", out), \
+                 patch.object(studio_app, "GALLERY_STARS_FILE", stars_file), \
+                 patch.object(studio_app, "TASK_HISTORY", hist_store):
+                # 1. Gallery backfills elapsed from task history & starts unstarred
+                items0 = studio_app.api_gallery("video")["items"]
+                self.assertEqual(len(items0), 1)
+                self.assertFalse(items0[0]["starred"])
+                self.assertAlmostEqual(items0[0]["elapsed_sec"], 628.4, places=1)
+                self.assertEqual(items0[0]["elapsed_text"], "10 分 28 秒")
+
+                # 2. Reject path traversal & invalid kind
+                with self.assertRaises(HTTPException):
+                    studio_app.api_gallery_star(studio_app.GalleryStarReq(kind="video", rel="../x.mp4"))
+                with self.assertRaises(HTTPException):
+                    studio_app.api_gallery_star(studio_app.GalleryStarReq(kind="bogus", rel="vid_demo.mp4"))
+
+                # 3. Star persists across calls
+                r_on = studio_app.api_gallery_star(studio_app.GalleryStarReq(kind="video", rel="vid_demo.mp4", starred=True))
+                self.assertTrue(r_on["starred"])
+                self.assertTrue(stars_file.is_file())
+                items1 = studio_app.api_gallery("video")["items"]
+                self.assertTrue(items1[0]["starred"])
+
+                # 4. Deleting output cleans up its star entry
+                studio_app.api_gallery_delete(studio_app.DeleteGalleryReq(kind="video", name="vid_demo.mp4", rel="vid_demo.mp4"))
+                saved_stars = _json.loads(stars_file.read_text(encoding="utf-8"))
+                self.assertEqual(saved_stars, {})
+
 
 if __name__ == "__main__":
     unittest.main()

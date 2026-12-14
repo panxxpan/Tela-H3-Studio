@@ -164,6 +164,8 @@ CONFIG_FILE = ROOT_DIR / "studio_config.json"
 RECIPES_FILE = ROOT_DIR / "studio_recipes.json"
 PROMPTS_FILE = ROOT_DIR / "studio_prompts.json"
 TASK_HISTORY_FILE = ROOT_DIR / "studio_task_history.json"
+GALLERY_STARS_FILE = ROOT_DIR / "studio_gallery_stars.json"
+_GALLERY_STARS_LOCK = threading.Lock()
 
 BIN_DIR.mkdir(parents=True, exist_ok=True)
 for sub in ("images", "videos", "swaps", "upscales", "uploads", "cache"):
@@ -10242,6 +10244,13 @@ class DeleteGalleryReq(BaseModel):
     rel: str = ""
 
 
+class GalleryStarReq(BaseModel):
+    kind: str
+    name: str = ""
+    rel: str = ""
+    starred: bool | None = None
+
+
 class ExtractLastFrameReq(BaseModel):
     kind: str = "video"  # video | swap | upscale
     rel: str = ""
@@ -12916,9 +12925,70 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
         pass
 
 
+def _current_task_elapsed() -> tuple[float, str]:
+    sec = 0.0
+    try:
+        if TASKS.started_at > 0:
+            sec = round(max(0.0, time.monotonic() - TASKS.started_at), 1)
+        elif TASKS.elapsed_sec > 0:
+            sec = round(float(TASKS.elapsed_sec), 1)
+    except Exception:
+        sec = 0.0
+    return sec, (fmt_elapsed(sec) if sec > 0 else "")
+
+
+def _gallery_star_key(kind: str, rel_posix: str) -> str:
+    return f"{(kind or '').strip().lower()}/{(rel_posix or '').strip().lstrip('/')}"
+
+
+def _load_gallery_stars() -> dict[str, str]:
+    with _GALLERY_STARS_LOCK:
+        if not GALLERY_STARS_FILE.is_file():
+            return {}
+        try:
+            raw = json.loads(GALLERY_STARS_FILE.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {str(k): str(v) for k, v in raw.items() if k}
+        except Exception:
+            pass
+        return {}
+
+
+def _save_gallery_stars_locked(stars: dict[str, str]) -> None:
+    try:
+        tmp = GALLERY_STARS_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(stars, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(GALLERY_STARS_FILE)
+    except OSError:
+        pass
+
+
+def _history_elapsed_lookup() -> dict[tuple[str, str], tuple[float, str]]:
+    out: dict[tuple[str, str], tuple[float, str]] = {}
+    try:
+        hist_items = TASK_HISTORY.list_items(limit=500)
+    except Exception:
+        return out
+    for it in hist_items:
+        kind = str(it.get("kind") or "").strip().lower()
+        sec = float(it.get("elapsed_sec") or 0.0)
+        txt = str(it.get("elapsed_text") or "").strip() or (fmt_elapsed(sec) if sec > 0 else "")
+        if not kind or (sec <= 0 and not txt):
+            continue
+        for fname in (
+            str(it.get("output_rel") or "").strip().replace("\\", "/"),
+            str(it.get("output_name") or "").strip(),
+        ):
+            if fname and (kind, fname) not in out:
+                out[(kind, fname)] = (sec, txt)
+    return out
+
+
 @app.get("/api/gallery")
 def api_gallery(kind: str = "", page: int = 0, page_size: int = 0) -> dict[str, Any]:
     want = (kind or "").strip().lower()
+    stars_map = _load_gallery_stars()
+    hist_elapsed = _history_elapsed_lookup()
     items: list[dict[str, Any]] = []
     for folder, item_kind in (("swaps", "swap"), ("videos", "video"), ("images", "image"), ("upscales", "upscale")):
         if want in ("swap", "video", "image", "upscale") and item_kind != want:
@@ -12946,6 +13016,16 @@ def api_gallery(kind: str = "", page: int = 0, page_size: int = 0) -> dict[str, 
                     meta_obj = json.loads(meta_file.read_text(encoding="utf-8"))
                 except Exception:
                     meta_obj = {}
+            el_sec = float(meta_obj.get("elapsed_sec") or 0.0)
+            el_txt = str(meta_obj.get("elapsed_text") or "").strip()
+            if el_sec <= 0 and not el_txt:
+                matched_el = hist_elapsed.get((item_kind, rel_posix)) or hist_elapsed.get((item_kind, p.name))
+                if matched_el:
+                    el_sec, el_txt = matched_el
+                    if isinstance(meta_obj, dict):
+                        meta_obj = {**meta_obj, "elapsed_sec": el_sec, "elapsed_text": el_txt}
+            elif el_sec > 0 and not el_txt:
+                el_txt = fmt_elapsed(el_sec)
             gw, gh = 0, 0
             params_meta = meta_obj.get("params") if isinstance(meta_obj.get("params"), dict) else {}
             raw_sz = str(params_meta.get("size") or meta_obj.get("size") or "")
@@ -12968,6 +13048,8 @@ def api_gallery(kind: str = "", page: int = 0, page_size: int = 0) -> dict[str, 
             else:
                 g_aspect = str(params_meta.get("aspect") or ("9:16" if item_kind == "image" else "16:9"))
                 g_orient = "portrait" if g_aspect in ("9:16", "3:4") else ("square" if g_aspect == "1:1" else "landscape")
+            st_stat = p.stat()
+            created_iso = str(meta_obj.get("created_at") or datetime.datetime.fromtimestamp(st_stat.st_mtime).isoformat(timespec="seconds"))
             folder_items.append({
                 "kind": item_kind,
                 "name": p.name,
@@ -12975,9 +13057,13 @@ def api_gallery(kind: str = "", page: int = 0, page_size: int = 0) -> dict[str, 
                 "path": str(p),
                 "url": f"/outputs/{folder}/{rel_posix}",
                 "orig_url": f"/outputs/{folder}/{sub}{orig_pair.name}" if orig_pair.is_file() else "",
-                "mtime": p.stat().st_mtime,
-                "time_str": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%m-%d %H:%M"),
-                "size_mb": round(p.stat().st_size / (1024**2), 2),
+                "mtime": st_stat.st_mtime,
+                "time_str": datetime.datetime.fromtimestamp(st_stat.st_mtime).strftime("%m-%d %H:%M"),
+                "created_at": created_iso,
+                "elapsed_sec": el_sec,
+                "elapsed_text": el_txt,
+                "starred": _gallery_star_key(item_kind, rel_posix) in stars_map,
+                "size_mb": round(st_stat.st_size / (1024**2), 2),
                 "width": gw,
                 "height": gh,
                 "aspect": g_aspect,
@@ -13032,7 +13118,59 @@ def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
         if orig_pair.is_relative_to(base_dir) and orig_pair.is_file():
             orig_pair.unlink(missing_ok=True)
             deleted.append(orig_pair.name)
+    try:
+        del_rel_posix = target.relative_to(base_dir).as_posix()
+        star_k = _gallery_star_key(req.kind, del_rel_posix)
+        with _GALLERY_STARS_LOCK:
+            stars = {}
+            if GALLERY_STARS_FILE.is_file():
+                try:
+                    raw = json.loads(GALLERY_STARS_FILE.read_text(encoding="utf-8"))
+                    if isinstance(raw, dict):
+                        stars = {str(k): str(v) for k, v in raw.items() if k}
+                except Exception:
+                    stars = {}
+            if star_k in stars:
+                stars.pop(star_k, None)
+                _save_gallery_stars_locked(stars)
+    except Exception:
+        pass
     return {"ok": True, "deleted": deleted}
+
+
+@app.post("/api/gallery/star")
+def api_gallery_star(req: GalleryStarReq) -> dict[str, Any]:
+    folder_map = {"swap": "swaps", "video": "videos", "image": "images", "upscale": "upscales"}
+    folder = folder_map.get((req.kind or "").strip().lower())
+    if not folder:
+        raise HTTPException(status_code=400, detail="无效的作品类型")
+    rel_target = (req.rel or req.name or "").strip()
+    if not rel_target or ".." in rel_target or rel_target.startswith(("/", "\\")) or Path(rel_target).is_absolute():
+        raise HTTPException(status_code=400, detail="无效的文件名")
+    base_dir = (OUTPUT_DIR / folder).resolve()
+    target = (base_dir / rel_target).resolve()
+    if not target.is_relative_to(base_dir) or target == base_dir or not target.is_file():
+        raise HTTPException(status_code=404, detail="找不到指定作品文件")
+    rel_posix = target.relative_to(base_dir).as_posix()
+    kind_norm = (req.kind or "").strip().lower()
+    star_k = _gallery_star_key(kind_norm, rel_posix)
+    with _GALLERY_STARS_LOCK:
+        stars: dict[str, str] = {}
+        if GALLERY_STARS_FILE.is_file():
+            try:
+                raw = json.loads(GALLERY_STARS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    stars = {str(k): str(v) for k, v in raw.items() if k}
+            except Exception:
+                stars = {}
+        currently = star_k in stars
+        new_state = (not currently) if req.starred is None else bool(req.starred)
+        if new_state:
+            stars[star_k] = datetime.datetime.now().isoformat(timespec="seconds")
+        else:
+            stars.pop(star_k, None)
+        _save_gallery_stars_locked(stars)
+    return {"ok": True, "kind": kind_norm, "rel": rel_posix, "starred": new_state}
 
 
 @app.post("/api/open-folder")
@@ -14986,9 +15124,12 @@ def _worker_gen_image(
         float(getattr(req, "upscaler_scale", 2.0) or 2.0),
         str(eff.get("upscaler_family") or ""),
     )
+    el_sec_img, el_txt_img = _current_task_elapsed()
     _write_output_meta(out_path, {
         "kind": "image",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_img,
+        "elapsed_text": el_txt_img,
         "checkpoint": final_ckpt,
         "lora": final_lora,
         "used_h3_image_dit": is_h3_img,
@@ -15438,9 +15579,12 @@ def _worker_gen_video(
             "prompt": " || ".join(str(sh.get("prompt") or "") for sh in norm_shots),
             **({"split_clips": split_clips} if split_clips else {}),
         }
+    el_sec_vid, el_txt_vid = _current_task_elapsed()
     _write_output_meta(out_path, {
         "kind": "video",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_vid,
+        "elapsed_text": el_txt_vid,
         "checkpoint": effective_ckpt,
         "lora": effective_lora,
         "size": actual_size,
@@ -15779,9 +15923,12 @@ def _worker_gen_swap(
         latent_upscaler_spec=str(eff.get("latent_upscaler") or ""),
         latent_scale=float(eff.get("latent_upscaler_scale") or 2.0),
     )
+    el_sec_sw, el_txt_sw = _current_task_elapsed()
     _write_output_meta(out_path, {
         "kind": "swap",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_sw,
+        "elapsed_text": el_txt_sw,
         "checkpoint": final_ckpt,
         "lora": final_lora,
         "size": actual_size,
@@ -15876,9 +16023,12 @@ def _worker_gen_upscale(
         if iw > 0 and ih > 0:
             out_size = f"{iw}x{ih}"
 
+    el_sec_up, el_txt_up = _current_task_elapsed()
     _write_output_meta(out_path, {
         "kind": "upscale",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "elapsed_sec": el_sec_up,
+        "elapsed_text": el_txt_up,
         "upscaler": eff["upscaler"],
         "upscaler_family": eff["upscaler_family"],
         "scale": float(req.scale or 2.0),
