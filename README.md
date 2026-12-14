@@ -173,6 +173,8 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 
 ## Key Features
 
+- **Draft video** — Choose **0.1 MP (Draft)** in Video Generation or Character Swap to preview framing and motion in either workspace. Dimensions use multiples of 32 pixels, e.g. 448×256 landscape or 256×448 portrait.
+- **Windows completion sound** — The computer running Studio plays a three-note chime after each successful video export. The sound stays out of the video file. Images, failed jobs and canceled jobs stay silent.
 - **Dual Workspaces & L0–L6 Pipeline Guard**: Seamless sync between **Beginner Mode** and **Pro Mode** (`01 Pipeline & Models → 02 Media & Audio → 03 Canvas & Windowing → 04 Sampling & Checks`), uniform 6-card pipeline presets (LightX2V 8-step, Pika Flex 6-step, CZX 15-step, Native 25-step + TeaCache, pi-H3 4-step DWD, Auto Reset), live conflict diagnostics with one-click fixes, and a mandatory Pre-Flight Check before every render.
 - **Multi-GPU Selection & `CUDA_VISIBLE_DEVICES` Support**: Switch GPUs on the fly from **Models** or **Settings**. Automatically passes `--device N` to `tela doctor`, `render`, and `quantize`, and aligns hardware checks, precision recommendations, and VRAM budgets to the selected GPU.
 - **Single-Pass Default & Adaptive 6 GB–32 GB+ Block Streaming**: Video generation renders in one continuous pass by default (only splitting into windows when explicit `||` beats are written, avoiding unwanted scene repetition). Adaptive `--vram-budget` 50-layer block streaming protects 6 GB–32 GB+ GPUs (with `--preload-codecs off` on ≤12 GB cards), plus manual **Conservative / Recommended / Aggressive / Custom GB** VRAM safety lines in **Settings**.

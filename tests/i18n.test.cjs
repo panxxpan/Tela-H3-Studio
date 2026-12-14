@@ -135,6 +135,14 @@ test('generation payloads stay identical across languages for all tasks and mode
     f.i18n.setLanguage('en'); const after=vm.runInContext('JSON.stringify(buildTaskPayload(true))',f.context);
     assert.equal(after,before,mode+'/'+task);
   }
+  for (const kind of ['video','swap']) {
+    vm.runInContext(`task='${kind}'; state[task].mp='0.1'; state[task].aspect='9:16'`, f.context);
+    for (const locale of ['zh-CN','zh-TW','en']) {
+      f.i18n.setLanguage(locale);
+      assert.equal(vm.runInContext('getActiveCanvasSize(task)', f.context), '256x448');
+      assert.equal(vm.runInContext('buildTaskPayload(true).mp', f.context), '0.1');
+    }
+  }
 });
 
 test('Traditional Chinese labels and data survive language changes',async()=>{

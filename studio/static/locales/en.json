@@ -1929,6 +1929,7 @@
   "VAE 解码精度 (无接缝羽化)": "Video VAE Decode (Feathered Seamless)",
   "v0.4.21 封装画质、无接缝 VAE 解码与内核加速（CRF / 色彩 / VAE / CUDA Graph）": "v0.4.21 Encoding, Feathered VAE & Kernel Acceleration",
   "极速优先（开启 Spark 稀疏加速）": "Speed Priority (Spark Sparse Attention)",
+  "0.1 MP (试片)": "0.1 MP (Draft)",
   "0.38 MP (Viggle 480p)": "0.38 MP (Viggle 480p)",
   "0.57 MP (Viggle 标清)": "0.57 MP (Viggle 576p)",
   "自动 (按引擎/角色优化)": "Auto (By Engine / Style)",

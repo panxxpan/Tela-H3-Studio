@@ -823,6 +823,7 @@ class MultiItemQueueOutputAndGalleryTests(unittest.TestCase):
             with patch.object(studio_app, "OUTPUT_DIR", out_dir), \
                  patch.object(studio_app, "DEBUG_LOG_FILE", out_dir / "latest_debug.log"), \
                  patch.object(studio_app, "TASKS", local_tasks), \
+                 patch.object(studio_app, "_queue_video_done_sound") as chime, \
                  patch.object(studio_app, "QUEUE_CTRL", ctrl), \
                  patch.object(local_tasks, "run_cmd", side_effect=fake_run_cmd), \
                  patch.object(studio_app, "compile_video_plan", side_effect=fake_compile_video):
@@ -851,6 +852,7 @@ class MultiItemQueueOutputAndGalleryTests(unittest.TestCase):
                 self.assertEqual(ctrl.get_task(t2["id"])["status"], "done")
                 self.assertEqual(ctrl.get_task(t3["id"])["status"], "done")
                 self.assertEqual(ctrl.get_task(t4["id"])["status"], "failed")
+                self.assertEqual(chime.call_count, 3)
 
                 # Both auto outputs must exist cleanly without collision overwrite, and Chinese output must exist
                 vid_files = sorted(p.relative_to(out_dir / "videos").as_posix() for p in (out_dir / "videos").rglob("*.mp4"))

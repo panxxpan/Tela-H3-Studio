@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import datetime
 import hashlib
@@ -171,8 +172,9 @@ HUD_SHOW_CURSOR = "\x1b[?25h"
 HUD_EL = "\x1b[K"
 _SEG_TMP_RE = re.compile(r"_seg\d+\.mp4$", re.I)
 
-# Official 32-multiple video resolution ladder (0.38 ~ 2.0 MP, including Viggle Remake 480p & 0.57 MP)
+# 32px-aligned video sizes, including the 0.1 MP draft and Viggle Remake presets.
 VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
+    "0.1": {"16:9": "448x256", "21:9": "512x224", "9:16": "256x448", "4:3": "384x288", "3:4": "288x384", "1:1": "320x320"},
     "0.38": {"16:9": "832x480", "21:9": "928x416", "9:16": "480x832", "4:3": "704x544", "3:4": "544x704", "1:1": "608x608"},
     "0.4": {"16:9": "832x480", "21:9": "960x416", "9:16": "480x832", "4:3": "736x544", "3:4": "544x736", "1:1": "640x640"},
     "0.5": {"16:9": "928x544", "21:9": "1088x448", "9:16": "544x928", "4:3": "832x608", "3:4": "608x832", "1:1": "704x704"},
@@ -2136,6 +2138,35 @@ _HUD_MILESTONE_RE = re.compile(
 )
 
 
+# Queue entire chimes so consecutive jobs cannot cut off each other's notes.
+_VIDEO_SOUNDS = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tela-chime")
+
+
+def _play_video_done_sound() -> None:
+    """Play all three notes on the host, outside the render queue."""
+    try:
+        import winsound
+
+        sound = STUDIO_DIR / "video_done.wav"
+        try:
+            winsound.PlaySound(str(sound), winsound.SND_FILENAME | winsound.SND_NODEFAULT)
+        except (OSError, RuntimeError):
+            for hz, duration in ((659, 350), (784, 350), (1047, 560)):
+                winsound.Beep(hz, duration)
+                time.sleep(0.16)
+    except (ImportError, OSError, RuntimeError):
+        # An unavailable audio device must never turn a finished render into a failure.
+        pass
+
+
+def _queue_video_done_sound() -> None:
+    if os.name == "nt":
+        try:
+            _VIDEO_SOUNDS.submit(_play_video_done_sound)
+        except (OSError, RuntimeError):
+            pass  # The executor may already be shutting down.
+
+
 class TaskManager:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -2302,6 +2333,10 @@ class TaskManager:
                     self.progress_text = f"总耗时 {elapsed_text} · 已中止"
                 else:
                     self.progress_text = f"总耗时 {elapsed_text}"
+        if status == "done" and isinstance(self.last_result, dict):
+            output = str(self.last_result.get("path") or "")
+            if Path(output).suffix.lower() in _VIDEO_EXTS:
+                _queue_video_done_sound()
         return {
             "status": status,
             "result": self.last_result,
@@ -3323,7 +3358,7 @@ def _parse_custom_size(raw_size: str, *, min_side: int = 256, max_side: int = 25
 
 
 def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
-    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) or custom WxH to exact 32-multiple size."""
+    """Resolves a video aspect x MP preset or custom WxH to exact 32-multiple size."""
     mp_key = (mp or "").strip().lower().replace("mp", "")
     asp_key = (aspect or "").strip()
     if asp_key.lower() == "custom" or mp_key == "custom":
@@ -9447,7 +9482,7 @@ def _snap_aspect(raw_aspect: str) -> str:
 
 
 def _snap_mp(raw_mp: float) -> str:
-    choices = [0.4, 0.5, 0.7, 0.98, 1.5, 2.0]
+    choices = [0.1, 0.4, 0.5, 0.7, 0.98, 1.5, 2.0]
     best = min(choices, key=lambda c: abs(c - raw_mp))
     return f"{best:g}"
 

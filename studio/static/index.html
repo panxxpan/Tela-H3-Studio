@@ -1469,6 +1469,7 @@
           <div>
             <div class="lbl">清晰度档位 <span class="sub mono" id="bSwapPxLbl">0.98MP</span></div>
             <select id="bSwapMp" onchange="syncSwapField('mp', this.value)">
+              <option value="0.1">0.1 MP (试片)</option>
               <option value="0.38">0.38 MP (Viggle 480p)</option>
               <option value="0.4">0.4 MP (极速)</option>
               <option value="0.5">0.5 MP (流畅)</option>
@@ -1675,8 +1676,9 @@
             </select>
           </div>
           <div>
-            <div class="lbl">官方分辨率档位</div>
+            <div class="lbl">分辨率档位</div>
             <select id="bVidMp" onchange="syncVidField('mp', this.value)">
+              <option value="0.1">0.1 MP (试片)</option>
               <option value="0.4">0.4 MP (流畅快速)</option>
               <option value="0.5">0.5 MP (长视频推荐)</option>
               <option value="0.7">0.7 MP (均衡)</option>
@@ -2309,8 +2311,9 @@
               </select>
             </div>
             <div>
-              <div class="lbl" data-i18n-key="proVideo.resolution">官方像素档位</div>
+              <div class="lbl" data-i18n-key="proVideo.resolution">分辨率档位</div>
               <select id="pVidMp" onchange="syncVidField('mp', this.value)">
+                <option value="0.1">0.1 MP (试片)</option>
                 <option value="0.4">0.4 MP</option>
                 <option value="0.5">0.5 MP</option>
                 <option value="0.7">0.7 MP</option>
@@ -2899,8 +2902,9 @@
               </select>
             </div>
             <div>
-              <div class="lbl">官方像素档位</div>
+              <div class="lbl">分辨率档位</div>
               <select id="pSwapMp" onchange="syncSwapField('mp', this.value)">
+                <option value="0.1">0.1 MP (试片)</option>
                 <option value="0.38">0.38 MP (Viggle 480p)</option>
                 <option value="0.4">0.4 MP</option>
                 <option value="0.5">0.5 MP</option>
@@ -4658,6 +4662,7 @@
  * Tela Studio v0.4.1 Frontend State & API Orchestration (tela v0.5.1 / abi v4)
  * ========================================================================== */
 const VIDEO_SIZES = {
+  '0.1':  { '16:9':'448x256', '21:9':'512x224', '9:16':'256x448', '4:3':'384x288', '3:4':'288x384', '1:1':'320x320' },
   '0.38': { '16:9':'832x480',  '21:9':'928x416',  '9:16':'480x832',  '4:3':'704x544',  '3:4':'544x704',  '1:1':'608x608' },
   '0.4':  { '16:9':'832x480',  '21:9':'960x416',  '9:16':'480x832',  '4:3':'736x544',  '3:4':'544x736',  '1:1':'640x640' },
   '0.5':  { '16:9':'928x544',  '21:9':'1088x448', '9:16':'544x928',  '4:3':'832x608',  '3:4':'608x832',  '1:1':'704x704' },
