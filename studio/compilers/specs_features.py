@@ -131,16 +131,20 @@ def resolve_auto_checkpoint_and_lora(
         ckpt_low = final_ckpt.lower()
         if "image" in ckpt_low:
             final_lora = "none"
-        elif "fl2va" in ckpt_low:
+        elif ckpt_role == "fl2va":
             matched = next((l["filename"] for l in loras if "fl2v_turbo_8step" in l["filename"].lower()), "")
             if not matched:
                 matched = next((l["filename"] for l in loras if l["role"] == "fl2va" and is_accel_lora(l["filename"])), "")
             final_lora = matched or "none"
         else:
-            if prefer_role == "fl2va" and not allow_same_family_role_map:
+            # REF2VA base, or a hybrid fl2va+ref2va base: `infer_ckpt_role` resolves
+            # the hybrid to "ref2va", so honour it here instead of the raw substring.
+            if prefer_role == "fl2va" and not allow_same_family_role_map and "hybrid" not in ckpt_low:
                 final_lora = "none"
             else:
-                matched = next((l["filename"] for l in loras if l["role"] == "ref2va" and is_accel_lora(l["filename"])), "")
+                matched = next((l["filename"] for l in loras if "ref2v_turbo_8step" in l["filename"].lower()), "")
+                if not matched:
+                    matched = next((l["filename"] for l in loras if l["role"] == "ref2va" and is_accel_lora(l["filename"])), "")
                 final_lora = matched or "none"
     else:
         final_lora = req_lora

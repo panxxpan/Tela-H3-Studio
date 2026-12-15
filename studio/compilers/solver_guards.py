@@ -1350,14 +1350,15 @@ def _validate_l0_l2_l3_common(
                     fix_patch={"step_cache": "off"},
                 )
         elif lora_fam == "lightx2v":
-            if valid_knots or samp_low in ("lcm", "piflow") or (steps > 0 and steps != 8):
+            lx_target = 4 if "4step" in (effective_lora or "").lower() else 8
+            if valid_knots or samp_low in ("lcm", "piflow") or (steps > 0 and steps != lx_target):
                 _add_conflict(
                     conflicts,
                     cid="lightx2v_sampling_conflict",
                     layer="L3",
                     severity="error",
                     hard=False,
-                    message="LightX2V 8 步 LoRA 需配合 `euler + 8 步 + Shift 6/3`（残留手动 Sigmas 会吞掉 Shift 并错配步数）。",
+                    message=f"LightX2V {lx_target} 步 LoRA 需配合 `euler + {lx_target} 步 + Shift 6/3`（残留手动 Sigmas 会吞掉 Shift 并错配步数）。",
                     fix_label="一键对齐 LightX2V 8步",
                     fix_patch={
                         "sampler": "euler",

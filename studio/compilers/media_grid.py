@@ -753,6 +753,22 @@ def _is_audio_path(p: str) -> bool:
     return Path(clean_p).suffix.lower() in (".wav", ".mp3", ".m4a", ".flac", ".ogg")
 
 
+# REF2VA acceleration LoRAs (`ref2v_turbo_4step` / `ref2v_turbo_8step` /
+# `ref2v_turbo_fusion_*`) are distilled exactly like the FL2VA `fl2v_turbo_8step`
+# ones and must be auto-selectable on REF2VA bases.
+_H3_REF2V_TURBO4_LEGACY = "ref2v_turbo_4step_v0.1"
+_H3_TURBO_ACCEL_RE = re.compile(r"(?:ref2v|fl2v)[_-]turbo(?:[_-](?:fusion|\w+))?[_-]\d+step")
+
+
+def _is_lightx2v_lora(lora: str) -> bool:
+    low = (lora or "").strip().lower()
+    if "lightx2v" in low:
+        return True
+    if _H3_REF2V_TURBO4_LEGACY in low:
+        return True
+    return bool(_H3_TURBO_ACCEL_RE.search(low))
+
+
 def infer_lora_family(lora: str) -> str:
     low = (lora or "").strip().lower()
     if low in ("", "none", "auto"):
@@ -763,7 +779,7 @@ def infer_lora_family(lora: str) -> str:
         return "dwd"
     if "anyflow" in low:
         return "anyflow2"
-    if "fl2v_turbo_8step" in low or "lightx2v" in low:
+    if _is_lightx2v_lora(low):
         return "lightx2v"
     if "pika" in low:
         return "pika_8step" if "8step" in low else "pika"
@@ -800,10 +816,10 @@ def infer_lora_role(lora: str) -> str:
         return "codecopsd"
     if "dwd" in low or "pi_h3" in low:
         return "dwd_adapter"
-    if "fl2v" in low or ("anyflow" in low and "t2v" in low):
-        return "fl2va"
     if "ref2v" in low:
         return "ref2va"
+    if "fl2v" in low or ("anyflow" in low and "t2v" in low):
+        return "fl2va"
     return "any"
 
 
