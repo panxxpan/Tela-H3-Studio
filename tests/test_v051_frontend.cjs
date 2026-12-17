@@ -414,12 +414,111 @@ test('Deliverable 5: queue notify, auto-shutdown banner, gallery star filter & s
 
   ctx.renderStageParamsFold('video', {
     kind: 'video',
+    rel: 'a.mp4',
     elapsed_text: '18.5s',
     meta: { size: '1312x736', seed: 42, seconds: 5, frames: 120, params: { prompt: 'cinematic cat', checkpoint: 'h3_fl2va.safetensors', steps: 15, cfg: 1.0 } },
   });
   assert.equal(doc.getElementById('stParamsFold-video').classList.contains('hidden'), false);
   assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('cinematic cat'));
   assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('copyStagePrompt'));
+  assert.ok(!doc.getElementById('stParamsBody-video').innerHTML.includes('toggleStagePromptExpand'), 'short prompt should not render collapse toggle');
+
+  // Compact stage params: omit LoRA 1.0 strength, hide off upscalers, place long model fields in multi-col grid, fold long prompt with summary
+  const longPrompt = '【第一段概括】\n35mm 电影胶片质感，镜头从主角近景缓慢拉远，逆光发丝与衣角自然飘动，真实皮肤毛孔细节与柔和电影高光。\n\n【第二段细节】\n背景红粉色立体发光块缓慢旋转，环境底噪极度安静，无任何水印文字，整体构图稳定均衡。';
+  const compactItem = {
+    kind: 'video',
+    rel: 'long_demo.mp4',
+    name: 'long_demo.mp4',
+    created_at: '2026-12-17T00:36:45',
+    elapsed_sec: 352.1,
+    elapsed_text: '5 分 52 秒',
+    meta: {
+      size: '1088x448',
+      seed: 781555409,
+      seconds: 7,
+      checkpoint: 'minimax_h3_ref2va_pruned_int8_convrot.safetensors',
+      lora: 'anyflow2_h3_ref2va_33b_4step_bf16.safetensors',
+      params: {
+        video_submode: 'multiref',
+        aspect: '21:9',
+        mp: '0.5',
+        sampler: 'euler',
+        steps: 4,
+        cfg: 1.0,
+        checkpoint: 'auto',
+        lora: 'auto',
+        lora_strength: 1.0,
+        lora2: 'style_refine_v2.safetensors',
+        lora2_strength: 0.8,
+        text_encoder: 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors',
+        upscaler: 'off',
+        latent_upscaler: 'off',
+        prompt: longPrompt,
+      },
+    },
+  };
+  ctx.activeStageItem = compactItem;
+  ctx.renderStageParamsFold('video', compactItem);
+  const compactHtml = doc.getElementById('stParamsBody-video').innerHTML;
+  const compactPlain = compactHtml.replace(/<wbr>/g, '');
+  assert.ok(compactHtml.startsWith('<div class="stage-param-prompt">'), 'Prompt section should render at the very top');
+  assert.ok(compactHtml.includes('stage-params-grid'));
+  assert.ok(compactHtml.includes('stage-params-models'));
+  assert.ok(compactPlain.includes('生成记录 / 耗时'), 'card label should show 生成记录 / 耗时 when both timestamp and elapsed exist');
+  assert.ok(compactPlain.includes('12-17 00:36 · 5分52秒'), 'elapsed should use compact Chinese format like 5分52秒');
+  assert.ok(doc.getElementById('stParamsBrief-video').textContent.includes('5分52秒'));
+  assert.ok(compactPlain.includes('minimax_h3_ref2va_pruned_int8_convrot.safetensors'));
+  assert.ok(compactPlain.includes('qwen3vl_32b_minimax_h3_int8_convrot.safetensors'));
+  assert.ok(compactPlain.includes('anyflow2_h3_ref2va_33b_4step_bf16.safetensors + style_refine_v2.safetensors'));
+  assert.ok(!compactPlain.includes('×1.0') && !compactPlain.includes('(1.0)') && !compactPlain.includes('×0.8'), 'LoRA strength should not be displayed');
+  assert.ok(!compactPlain.includes('像素超分'), 'off pixel upscaler should be hidden');
+  assert.ok(!compactPlain.includes('潜空间二采'), 'off latent upscaler should be hidden');
+  assert.ok(compactHtml.includes('stage-prompt-arrow'));
+  assert.ok(compactHtml.includes('aria-expanded="false"'));
+  assert.ok(compactHtml.includes('stage-prompt-text collapsed'));
+  assert.ok(compactHtml.includes('toggleStagePromptExpand'));
+  assert.ok(compactHtml.includes('【第一段概括】 35mm 电影胶片质感'), 'collapsed prompt keeps leading summary');
+
+  ctx.toggleStagePromptExpand('video');
+  const expandedHtml = doc.getElementById('stParamsBody-video').innerHTML;
+  assert.ok(expandedHtml.includes('stage-prompt-arrow expanded'));
+  assert.ok(expandedHtml.includes('aria-expanded="true"'));
+  assert.ok(expandedHtml.includes('stage-prompt-text expanded'));
+  assert.ok(expandedHtml.includes('【第一段概括】\n35mm 电影胶片质感'));
+
+  // Switching to another video preserves expanded/collapsed prompt state
+  const secondVideo = {
+    ...compactItem,
+    rel: 'long_demo_2.mp4',
+    name: 'long_demo_2.mp4',
+    meta: { ...compactItem.meta, params: { ...compactItem.meta.params, prompt: '【第二个视频】\n' + longPrompt } },
+  };
+  ctx.activeStageItem = secondVideo;
+  ctx.renderStageParamsFold('video', secondVideo);
+  assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('stage-prompt-text expanded'), 'switching videos should preserve expanded state');
+
+  ctx.toggleStagePromptExpand('video');
+  assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('stage-prompt-text collapsed'), 'toggling should collapse again');
+  ctx.activeStageItem = compactItem;
+  ctx.renderStageParamsFold('video', compactItem);
+  assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('stage-prompt-text collapsed'), 'switching back should preserve collapsed state');
+
+  // Enabled pixel upscaler is shown
+  const withUpscale = {
+    kind: 'image',
+    rel: 'img_up.png',
+    meta: {
+      size: '3072x5440',
+      base_size: '1536x2720',
+      seed: 99,
+      params: { upscaler: 'seedvr2-7b', upscaler_scale: 2, lora: 'none', checkpoint: 'minimax-h3-image-int4.safetensors' },
+    },
+  };
+  ctx.renderStageParamsFold('image', withUpscale);
+  const upHtml = doc.getElementById('stParamsBody-image').innerHTML;
+  assert.ok(upHtml.includes('像素超分') && upHtml.includes('seedvr2-7b · 2×'));
+  assert.ok(!upHtml.includes('>LoRA<'), 'none LoRA should be omitted');
+  assert.ok(upHtml.includes('1536x2720→3072x5440'));
 });
 
 test('Deliverable 6: swap <Picture 2..7> roles, sceneNote, payload, AI watch/polish & meta replay', async () => {

@@ -5336,5 +5336,12 @@
   "不支持的原文件类型": "Unsupported source file type",
   "原文件已移动或删除": "Source file was moved or deleted",
   "简体中文": "Simplified Chinese",
-  "繁體中文": "Traditional Chinese"
+  "繁體中文": "Traditional Chinese",
+  "生成记录": "Generated",
+  "生成记录 / 耗时": "Generated / Elapsed",
+  "采样": "Sampling",
+  "色彩还原": "Color Match",
+  "超分规格": "Upscale Spec",
+  "超分参数": "Upscale Params",
+  "点击展开完整提示词": "Click to expand full prompt"
 }

@@ -295,6 +295,225 @@ function _swapPaneIds(m) {
   return ['vidSwapOut', 'vidSwapOrig'];
 }
 
+/* ================= STAGE PARAMS & GALLERY HELPERS ================= */
+
+const _STAGE_PROMPT_COLLAPSE_CHARS = 110;
+const _STAGE_PROMPT_COLLAPSE_LINES = 2;
+const _STAGE_PROMPT_EXPANDED_STORAGE_KEY = 'tela.ui.stagePromptExpanded';
+const _STAGE_PROMPT_ARROW_SVG_PATH = 'M2.2 1.6 L8.2 5 L2.2 8.4 Z';
+const _STAGE_STAR_SVG_PATH = 'M12 2.2l3.12 6.32 6.98 1.01-5.05 4.92 1.19 6.95L12 18.12 5.76 21.4l1.19-6.95L1.9 9.53l6.98-1.01L12 2.2z';
+
+function _readStagePromptExpandedStore() {
+  try {
+    const raw = localStorage.getItem(_STAGE_PROMPT_EXPANDED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function _loadStagePromptExpanded(kind) {
+  if (stagePromptExpandedByTask && typeof stagePromptExpandedByTask[kind] === 'boolean') {
+    return stagePromptExpandedByTask[kind];
+  }
+  const store = _readStagePromptExpandedStore();
+  const saved = typeof store[kind] === 'boolean' ? store[kind] : false;
+  if (stagePromptExpandedByTask && typeof stagePromptExpandedByTask === 'object') {
+    stagePromptExpandedByTask[kind] = saved;
+  }
+  return saved;
+}
+
+function _saveStagePromptExpanded(kind, val) {
+  const next = !!val;
+  if (stagePromptExpandedByTask && typeof stagePromptExpandedByTask === 'object') {
+    stagePromptExpandedByTask[kind] = next;
+  }
+  try {
+    const store = _readStagePromptExpandedStore();
+    store[kind] = next;
+    localStorage.setItem(_STAGE_PROMPT_EXPANDED_STORAGE_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+function _starSvg(filled, size = 14, onThumb = false) {
+  const sw = onThumb ? '1.9' : '2.1';
+  const fill = filled ? 'currentColor' : 'none';
+  return `<svg class="star-ico" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${_STAGE_STAR_SVG_PATH}" fill="${fill}" stroke="currentColor" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+
+function _joinDot(parts) {
+  return parts.filter(Boolean).join(' · ');
+}
+
+function _isStageOff(val) {
+  const low = String(val || '').trim().toLowerCase();
+  return !low || low === 'off' || low === 'none';
+}
+
+function _isStageUnset(val) {
+  const low = String(val || '').trim().toLowerCase();
+  return !low || low === 'off' || low === 'none' || low === 'auto';
+}
+
+function _formatMpTag(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  const s = String(raw).trim();
+  return s.toLowerCase().endsWith('mp') ? s.toUpperCase() : `${s}MP`;
+}
+
+function _formatScaleTag(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  const n = Number(raw);
+  return Number.isFinite(n) ? `${n}×` : String(raw).trim();
+}
+
+function _cleanAspectTag(raw) {
+  const s = String(raw || '').trim();
+  return (s && s.toLowerCase() !== 'auto') ? s : '';
+}
+
+function _formatStageParamValHtml(val) {
+  return esc(val)
+    .replace(/([_/])/g, '$1<wbr>')
+    .replace(/(\.[A-Za-z]{2,})/g, '<wbr>$1');
+}
+
+function _formatMinSecZh(m, s) {
+  const min = Number(m) || 0;
+  const sec = Number(s) || 0;
+  return sec > 0 ? `${min}分${sec}秒` : `${min}分`;
+}
+
+function _formatElapsedCompact(sec, fallbackTxt = '') {
+  const n = Number(sec || 0);
+  if (Number.isFinite(n) && n > 0) {
+    if (n < 10 && !Number.isInteger(n)) return `${n.toFixed(1)}秒`;
+    const total = Math.round(n);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return m > 0 ? `${h}小时${m}分` : (s > 0 ? `${h}小时${s}秒` : `${h}小时`);
+    if (m > 0) return _formatMinSecZh(m, s);
+    return `${s}秒`;
+  }
+  const raw = String(fallbackTxt || '').trim();
+  if (!raw) return '';
+  const hm = raw.match(/(\d+)\s*小时\s*(\d+)\s*分/);
+  if (hm) return Number(hm[2]) > 0 ? `${Number(hm[1])}小时${Number(hm[2])}分` : `${Number(hm[1])}小时`;
+  const ms = raw.match(/(\d+)\s*分\s*(\d+)\s*秒/) || raw.match(/(\d+)\s*m\s*(\d+)\s*s/i);
+  if (ms) return _formatMinSecZh(ms[1], ms[2]);
+  const ss = raw.match(/^(\d+(?:\.\d+)?)\s*秒$/);
+  if (ss) {
+    const v = Number(ss[1]);
+    if (Number.isFinite(v) && v > 0) {
+      return (v < 10 && !Number.isInteger(v)) ? `${v.toFixed(1)}秒` : `${Math.round(v)}秒`;
+    }
+  }
+  return raw;
+}
+
+function _formatCreatedAtCompact(it, shortMonthDay = true) {
+  const iso = String(it?.created_at || it?.meta?.created_at || '').trim();
+  if (iso.length >= 16) {
+    const norm = iso.replace('T', ' ');
+    return shortMonthDay ? norm.slice(5, 16) : norm.slice(0, 16);
+  }
+  return String(it?.time_str || '').trim();
+}
+
+function _formatStageStepsCompact(p) {
+  if (!p || typeof p !== 'object') return '';
+  const st = p.steps;
+  const knots = String(p.knots || '').trim();
+  if ((st === 0 || st === '0' || st == null || st === '') && knots) {
+    const cnt = knots.split(/[\s,，]+/).filter(Boolean).length;
+    if (cnt >= 2) return `${cnt - 1}步(Sigmas)`;
+  }
+  if (st === undefined || st === null || st === '') return '';
+  const n = Number(st);
+  return Number.isFinite(n) ? (n > 0 ? `${n}步` : '') : String(st);
+}
+
+function _formatStageLoraText(meta, p) {
+  const entries = [];
+  const pushLora = (rawName) => {
+    const name = String(rawName || '').trim();
+    if (!_isStageUnset(name)) entries.push(name);
+  };
+  const mLora = String(meta?.lora || '').trim();
+  const primaryLora = !_isStageUnset(mLora) ? mLora : String(p?.lora || '').trim();
+  pushLora(primaryLora);
+  pushLora(p?.lora2);
+  if (Array.isArray(p?.extra_loras)) {
+    p.extra_loras.forEach(item => {
+      if (item && typeof item === 'object') pushLora(item.file);
+    });
+  }
+  return entries.join(' + ');
+}
+
+function _resolveStageCheckpoint(meta, p) {
+  for (const raw of [meta?.checkpoint, p?.checkpoint]) {
+    const s = String(raw || '').trim();
+    if (s && s.toLowerCase() !== 'auto') return s;
+  }
+  return '';
+}
+
+function _formatStageUpscalerCompact(meta, p) {
+  const raw = String(p?.upscaler || meta?.upscaler_family || meta?.upscaler || '').trim();
+  if (_isStageOff(raw)) return '';
+  return _joinDot([raw, _formatScaleTag(p?.upscaler_scale ?? p?.scale ?? meta?.scale)]);
+}
+
+function _formatStageLatentUpscalerCompact(meta, p) {
+  const raw = String(p?.latent_upscaler ?? meta?.latent_upscaler ?? '').trim();
+  if (_isStageOff(raw)) return '';
+  const mode = String(p?.latent_upscaler_mode || '').trim();
+  const sizeOrScale = String(p?.latent_upscaler_size || '').trim() || _formatScaleTag(p?.latent_upscaler_scale);
+  const parts = [raw, mode, sizeOrScale];
+  if (mode === 'refine') {
+    const dn = p?.latent_upscaler_denoise;
+    if (dn !== undefined && dn !== null && dn !== '') parts.push(`denoise=${dn}`);
+  } else if (mode === 'split') {
+    const s1 = Number(p?.latent_upscaler_s1 || 0);
+    const s2 = Number(p?.latent_upscaler_s2 || 0);
+    if (s1 > 0 || s2 > 0) parts.push(`s1=${s1}/s2=${s2}`);
+    const sig = p?.latent_upscaler_split_sigma;
+    if (sig !== undefined && sig !== null && sig !== '') parts.push(`sigma=${sig}`);
+  }
+  return _joinDot(parts).replace(/(\d+(?:\.\d+)?)x\b/g, '$1×');
+}
+
+function _formatStageSize(it, meta, p) {
+  const fin = String(
+    meta?.size
+    || ((it?.width && it?.height) ? `${it.width}x${it.height}` : '')
+    || (p?.size && p.size !== 'auto' ? p.size : '')
+  ).trim();
+  const base = String(meta?.base_size || '').trim();
+  return (base && fin && base !== fin) ? `${base}→${fin}` : fin;
+}
+
+function _isLongStagePrompt(txt) {
+  if (!txt) return false;
+  return txt.length > _STAGE_PROMPT_COLLAPSE_CHARS || txt.split(/\r?\n/).length > _STAGE_PROMPT_COLLAPSE_LINES;
+}
+
+function _summarizeStagePrompt(txt) {
+  return String(txt || '').replace(/\s*\r?\n+\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
+export function toggleStagePromptExpand(kind) {
+  const k = kind || task;
+  _saveStagePromptExpanded(k, !_loadStagePromptExpanded(k));
+  const it = activeStageItem && activeStageItem.kind === k ? activeStageItem : null;
+  renderStageParamsFold(k, it);
+}
+
 export function copyStagePrompt(kind) {
   const it = activeStageItem;
   const p = it?.meta?.params || {};
@@ -316,62 +535,117 @@ export function copyStagePrompt(kind) {
   }
 }
 
+function _buildStageParamsModel(kind, item) {
+  const m = item?.meta && typeof item.meta === 'object' ? item.meta : {};
+  const p = m.params && typeof m.params === 'object' ? m.params : {};
+  const shortItems = [];
+  const longItems = [];
+  const push = (k, v, opts = {}) => {
+    if (v === undefined || v === null) return;
+    const s = String(v).trim();
+    if (!s) return;
+    const entry = { k, v: s, skipI18nVal: !!opts.skipI18nVal };
+    (opts.long || s.length > 36 ? longItems : shortItems).push(entry);
+  };
+
+  const created = _formatCreatedAtCompact(item, true);
+  const elapsed = _formatElapsedCompact(item.elapsed_sec ?? m.elapsed_sec, item.elapsed_text || m.elapsed_text || '');
+  const genRecordLabel = (created && elapsed) ? '生成记录 / 耗时' : (created ? '生成记录' : '耗时');
+  const sizeTxt = _formatStageSize(item, m, p);
+  const actualSeed = (m.seed != null && Number(m.seed) >= 0)
+    ? m.seed
+    : (p.seed != null && String(p.seed) !== '' && Number(p.seed) >= 0 ? p.seed : '');
+  const seedTag = actualSeed !== '' ? `seed=${actualSeed}` : '';
+
+  push(genRecordLabel, _joinDot([created, elapsed]), { skipI18nVal: true });
+
+  if (kind === 'upscale') {
+    push('超分规格', _joinDot([_formatScaleTag(m.scale ?? p.scale), sizeTxt, p.quant ? String(p.quant).toUpperCase() : '']), { skipI18nVal: true });
+    push('超分参数', _joinDot([
+      p.detail !== undefined && p.detail !== null && p.detail !== '' ? `detail=${p.detail}` : '',
+      p.color_fix ? `fix=${p.color_fix}` : '',
+      Number(p.tile || 0) > 0 ? `tile=${p.tile}` : '',
+      seedTag,
+    ]), { skipI18nVal: true });
+    const upEng = String(m.upscaler_family || p.upscaler || m.upscaler || '').trim();
+    push('超分模型', upEng, { long: upEng.length > 18, skipI18nVal: true });
+  } else if (kind === 'video' || kind === 'swap' || kind === 'image') {
+    const samplerVal = String(p.sampler || '').trim();
+    const sampTxt = _joinDot([
+      samplerVal && samplerVal.toLowerCase() !== 'auto' ? samplerVal : '',
+      _formatStageStepsCompact(p),
+      p.cfg !== undefined && p.cfg !== null && p.cfg !== '' ? `CFG ${p.cfg}` : '',
+    ]);
+
+    if (kind === 'video') {
+      push('模式', _joinDot([String(p.video_submode || '').trim(), seedTag]), { skipI18nVal: true });
+    } else if (kind === 'swap') {
+      push('换人引擎', _joinDot([String(p.swap_engine || '').trim(), seedTag]), { skipI18nVal: true });
+    } else {
+      const cm = String(p.color_match || m.color_match || '').trim();
+      push('种子', _joinDot([seedTag, !_isStageOff(cm) ? `色彩还原 ${cm}` : '']));
+    }
+
+    const durVal = kind === 'video' ? (m.seconds ?? p.seconds) : (kind === 'swap' ? (m.duration ?? p.duration) : '');
+    const mpVal = kind === 'image' ? (p.megapixels ?? m.megapixels) : p.mp;
+    const aspectVal = kind === 'image' ? (p.aspect || m.aspect) : p.aspect;
+    push('画布', _joinDot([_cleanAspectTag(aspectVal), _formatMpTag(mpVal), sizeTxt, durVal ? `${durVal}s` : '']), { skipI18nVal: true });
+    push('采样', sampTxt);
+    if (kind !== 'image') push('潜空间二采', _formatStageLatentUpscalerCompact(m, p), { skipI18nVal: true });
+    push('像素超分', _formatStageUpscalerCompact(m, p), { skipI18nVal: true });
+    push('主模型 DiT', _resolveStageCheckpoint(m, p), { long: true, skipI18nVal: true });
+    push('LoRA', _formatStageLoraText(m, p), { long: true, skipI18nVal: true });
+    push('文本编码器', String(p.text_encoder || '').trim(), { long: true, skipI18nVal: true });
+  }
+
+  const promptTxt = String(p.custom_prompt || p.prompt || m.prompt || '').trim();
+  const briefTxt = _joinDot([sizeTxt, seedTag, elapsed]);
+  return { shortItems, longItems, promptTxt, briefTxt };
+}
+
+function _renderStagePromptBlock(kind, promptTxt) {
+  if (!promptTxt) return '';
+  const isLong = _isLongStagePrompt(promptTxt);
+  const expanded = !isLong || _loadStagePromptExpanded(kind);
+  const displayTxt = expanded ? promptTxt : _summarizeStagePrompt(promptTxt);
+  const kindEsc = esc(kind);
+  const arrowSvg = `<svg class="stage-prompt-arrow${expanded ? ' expanded' : ''}" width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><path d="${_STAGE_PROMPT_ARROW_SVG_PATH}" fill="currentColor"/></svg>`;
+  const lenBadge = isLong ? `<span class="stage-prompt-len" data-i18n-skip>${promptTxt.length}</span>` : '';
+  const headLeft = isLong
+    ? `<button type="button" class="stage-prompt-toggle" onclick="toggleStagePromptExpand('${kindEsc}')" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? '收起' : '点击展开完整提示词'}">${arrowSvg}<span data-i18n-skip>Prompt</span>${lenBadge}</button>`
+    : `<span class="stage-prompt-meta"><span data-i18n-skip>Prompt</span></span>`;
+  const textCls = isLong ? (expanded ? 'stage-prompt-text expanded' : 'stage-prompt-text collapsed') : 'stage-prompt-text';
+  const clickAttr = (isLong && !expanded) ? ` onclick="toggleStagePromptExpand('${kindEsc}')" title="点击展开完整提示词"` : '';
+  return `<div class="stage-param-prompt"><div class="stage-prompt-head">${headLeft}<button type="button" class="btn btn-sm stage-prompt-btn" onclick="copyStagePrompt('${kindEsc}')">复制</button></div><div class="${textCls}" data-i18n-skip${clickAttr}>${esc(displayTxt)}</div></div>`;
+}
+
+function _renderStageParamGrid(items, extraCls = '') {
+  if (!items.length) return '';
+  const cls = extraCls ? `stage-params-grid ${extraCls}` : 'stage-params-grid';
+  return `<div class="${cls}">${items.map(it =>
+    `<div class="stage-param-item"><div class="sp-k"${it.k === 'LoRA' ? ' data-i18n-skip' : ''}>${esc(it.k)}</div><div class="sp-v"${it.skipI18nVal ? ' data-i18n-skip' : ''}>${_formatStageParamValHtml(it.v)}</div></div>`
+  ).join('')}</div>`;
+}
+
 export function renderStageParamsFold(kind, item) {
   const fold = document.getElementById(`stParamsFold-${kind}`);
   const briefEl = document.getElementById(`stParamsBrief-${kind}`);
   const bodyEl = document.getElementById(`stParamsBody-${kind}`);
   if (!fold || !bodyEl) return;
-  if (!item || !item.meta) {
+
+  const model = (item && item.meta) ? _buildStageParamsModel(kind, item) : null;
+  if (!model || (!model.promptTxt && !model.shortItems.length && !model.longItems.length)) {
     fold.classList?.add('hidden');
     if (briefEl) briefEl.textContent = '';
     bodyEl.innerHTML = '';
     return;
   }
-  const m = item.meta || {};
-  const p = m.params || {};
-  const promptTxt = String(p.custom_prompt || p.prompt || m.prompt || '').trim();
-  const ckpt = String(p.checkpoint || m.checkpoint || '').trim();
-  const loraName = p.lora && p.lora !== 'none' && p.lora !== 'auto' ? String(p.lora) : '';
-  const loraTxt = loraName ? `${loraName}${p.lora_strength != null ? ` (${p.lora_strength})` : ''}` : '';
-  const sizeTxt = String(m.size || (p.aspect && p.mp ? `${p.aspect} · ${p.mp}` : p.size || '')).trim();
-  const secVal = m.seconds ?? m.duration ?? p.seconds ?? '';
-  const durTxt = [secVal ? `${secVal}s` : '', m.frames ? `${m.frames}f` : ''].filter(Boolean).join(' / ');
-  const sampTxt = [
-    p.sampler && p.sampler !== 'auto' ? p.sampler : '',
-    p.steps ? `${p.steps} steps` : '',
-    p.cfg != null ? `CFG ${p.cfg}` : '',
-  ].filter(Boolean).join(' · ');
-  const seedRaw = m.seed ?? p.seed;
-  const seedTxt = seedRaw != null && String(seedRaw) !== '' ? String(seedRaw) : '';
-  const elapsedTxt = String(item.elapsed_text || (m.elapsed_sec ? `${Math.round(Number(m.elapsed_sec))}s` : '')).trim();
 
-  const items = [
-    ckpt ? ['Checkpoint', ckpt] : null,
-    loraTxt ? ['LoRA', loraTxt] : null,
-    sizeTxt ? ['分辨率', sizeTxt] : null,
-    durTxt ? ['时长 / 帧数', durTxt] : null,
-    sampTxt ? ['采样参数', sampTxt] : null,
-    seedTxt ? ['Seed', seedTxt] : null,
-    elapsedTxt ? ['耗时', elapsedTxt] : null,
-  ].filter(Boolean);
-
-  if (!promptTxt && !items.length) {
-    fold.classList?.add('hidden');
-    if (briefEl) briefEl.textContent = '';
-    bodyEl.innerHTML = '';
-    return;
-  }
   fold.classList?.remove('hidden');
-  if (briefEl) {
-    briefEl.textContent = [sizeTxt, seedTxt ? `seed=${seedTxt}` : '', elapsedTxt].filter(Boolean).join(' · ');
-  }
-  const promptBlock = promptTxt
-    ? `<div class="stage-param-prompt"><div class="lbl" style="margin-bottom:4px;"><span>Prompt</span><button type="button" class="btn btn-sm" style="padding:1px 7px;" onclick="copyStagePrompt('${esc(kind)}')">复制</button></div><div data-i18n-skip style="white-space:pre-wrap;word-break:break-word;">${esc(promptTxt)}</div></div>`
-    : '';
-  const gridBlock = items.length
-    ? `<div class="stage-params-grid">${items.map(([k, v]) => `<div class="stage-param-item"><div class="sp-k">${esc(k)}</div><div class="sp-v" data-i18n-skip>${esc(v)}</div></div>`).join('')}</div>`
-    : '';
-  bodyEl.innerHTML = promptBlock + gridBlock;
+  if (briefEl) briefEl.textContent = model.briefTxt;
+  bodyEl.innerHTML = _renderStagePromptBlock(kind, model.promptTxt)
+    + _renderStageParamGrid(model.shortItems)
+    + _renderStageParamGrid(model.longItems, 'stage-params-models');
 }
 
 export function renderActiveStage() {
@@ -488,8 +762,15 @@ export function renderGallery() {
   };
   const titleEl = document.getElementById('galTitle');
   if (titleEl) titleEl.textContent = `${titles[task] || '最近作品'}（点击回看 / 复用参数）`;
-  document.getElementById('galStarFilterBtn')?.classList?.toggle('active', !!galStarredOnly);
-  const list = (galleryItems || []).filter(g => g.kind === task && (!galStarredOnly || !!g.starred));
+  const allKindList = (galleryItems || []).filter(g => g.kind === task);
+  const starCount = allKindList.filter(g => !!g.starred).length;
+  const starFilterBtn = document.getElementById('galStarFilterBtn');
+  if (starFilterBtn) {
+    starFilterBtn.classList?.toggle('active', !!galStarredOnly);
+    const countTxt = starCount > 0 ? ` (${starCount})` : '';
+    starFilterBtn.innerHTML = `${_starSvg(!!galStarredOnly || starCount > 0, 13, false)}<span>仅看收藏${countTxt}</span>`;
+  }
+  const list = allKindList.filter(g => !galStarredOnly || !!g.starred);
   if (!list.length) {
     const emptyTxt = galStarredOnly ? '暂无已收藏作品' : (empties[task] || '暂无历史作品，生成后会自动展示在这里');
     row.innerHTML = `<div class="sub" style="grid-column:1/-1;text-align:center;padding:14px;">${emptyTxt}</div>`;
@@ -509,14 +790,15 @@ export function renderGallery() {
   const tagMap = { swap: '换人', video: '视频', image: '图片', upscale: '超分' };
   row.innerHTML = slice.map(g => {
     const key = g.rel || g.name;
-    const isAct = activeStageItem && ((activeStageItem.rel || activeStageItem.name) === key);
+    const isAct = activeStageItem && activeStageItem.kind === g.kind && ((activeStageItem.rel || activeStageItem.name) === key);
+    const isStar = !!g.starred;
     const orientCls = g.orientation === 'portrait' ? 'gal-portrait' : (g.orientation === 'square' ? 'gal-square' : 'gal-landscape');
     const thumbUrl = g.thumb_url || buildThumbUrl(g.url, g.mtime || '', 360);
     return `
-    <div class="gal-card ${isAct ? 'active' : ''}" data-rel="${esc(key)}" onclick="selectGalleryByName(this.dataset.rel)">
+    <div class="gal-card ${isAct ? 'active' : ''} ${isStar ? 'starred' : ''}" data-rel="${esc(key)}" onclick="selectGalleryByName(this.dataset.rel)">
       <div class="gal-th ${orientCls}">
         <img loading="lazy" src="${esc(thumbUrl)}" data-fallback-src="${esc(g.url)}" onerror="onThumbImgError(this)" />
-        <button type="button" class="gal-star ${g.starred ? 'on' : ''}" title="${g.starred ? '取消收藏' : '收藏'}" data-kind="${esc(g.kind)}" data-rel="${esc(key)}" data-name="${esc(g.name)}" onclick="toggleGalleryStar(this.dataset.kind,this.dataset.rel,this.dataset.name,event)">${g.starred ? '★' : '☆'}</button>
+        <button type="button" class="gal-star ${isStar ? 'on' : ''}" title="${isStar ? '取消收藏' : '收藏'}" data-kind="${esc(g.kind)}" data-rel="${esc(key)}" data-name="${esc(g.name)}" onclick="toggleGalleryStar(this.dataset.kind,this.dataset.rel,this.dataset.name,event)">${_starSvg(isStar, 11, true)}</button>
         ${g.elapsed_text ? `<span class="gal-elapsed" data-i18n-skip>${esc(g.elapsed_text)}</span>` : ''}
         <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
         <button class="gal-x" title="删除作品" data-kind="${esc(g.kind)}" data-name="${esc(g.name)}" data-rel="${esc(key)}" onclick="event.stopPropagation();deleteGallery(this.dataset.kind,this.dataset.name,this.dataset.rel)">×</button>
@@ -1360,7 +1642,7 @@ export async function openOutputFolder() {
 
 registerActions({
   loadGallery, refreshGallerySafe, syncGalleryForCompletedTask, selectGalleryItem, syncGalleryActiveCard,
-  toggleGalleryStarFilter, toggleGalleryStar, copyStagePrompt, renderStageParamsFold,
+  toggleGalleryStarFilter, toggleGalleryStar, toggleStagePromptExpand, copyStagePrompt, renderStageParamsFold,
   pauseAllStageVideos, releaseStageVideos, clearActiveStage, renderActiveStage, handoffActiveToUpscale,
   selectGalleryByName, setGalPage, renderGallery, deleteGallery, extractLastFrameToVideo,
   handoffImage, reuseActiveStageMeta, applyMetaParamsToWorkspace, toggleSwapPip,

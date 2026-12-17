@@ -156,6 +156,7 @@ const MUTABLE_STORE_DEFAULTS = {
   galleryItems: () => [],
   galPageByTask: () => ({ swap: 1, video: 1, image: 1, upscale: 1 }),
   galStarredOnly: () => false,
+  stagePromptExpandedByTask: () => ({}),
   autoShutdownSnap: () => ({ enabled: false, delay_sec: 180, countdown_active: false, remaining_sec: 0, shutdown_at_epoch: null, reason: '' }),
   _autoShutdownTimer: () => null,
   _shutdownPromptedOnce: () => false,
