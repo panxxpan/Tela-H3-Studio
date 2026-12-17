@@ -423,7 +423,7 @@ test('Deliverable 5: queue notify, auto-shutdown banner, gallery star filter & s
   assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('copyStagePrompt'));
   assert.ok(!doc.getElementById('stParamsBody-video').innerHTML.includes('toggleStagePromptExpand'), 'short prompt should not render collapse toggle');
 
-  // Compact stage params: omit LoRA 1.0 strength, hide off upscalers, place long model fields in multi-col grid, fold long prompt with summary
+  // Compact stage params: show LoRA strength as · (0.9x), hide off upscalers, place long model fields in multi-col grid, fold long prompt with summary
   const longPrompt = '【第一段概括】\n35mm 电影胶片质感，镜头从主角近景缓慢拉远，逆光发丝与衣角自然飘动，真实皮肤毛孔细节与柔和电影高光。\n\n【第二段细节】\n背景红粉色立体发光块缓慢旋转，环境底噪极度安静，无任何水印文字，整体构图稳定均衡。';
   const compactItem = {
     kind: 'video',
@@ -447,9 +447,9 @@ test('Deliverable 5: queue notify, auto-shutdown banner, gallery star filter & s
         cfg: 1.0,
         checkpoint: 'auto',
         lora: 'auto',
-        lora_strength: 1.0,
+        lora_strength: 0.9,
         lora2: 'style_refine_v2.safetensors',
-        lora2_strength: 0.8,
+        lora2_strength: 1.0,
         text_encoder: 'qwen3vl_32b_minimax_h3_int8_convrot.safetensors',
         upscaler: 'off',
         latent_upscaler: 'off',
@@ -469,8 +469,7 @@ test('Deliverable 5: queue notify, auto-shutdown banner, gallery star filter & s
   assert.ok(doc.getElementById('stParamsBrief-video').textContent.includes('5分52秒'));
   assert.ok(compactPlain.includes('minimax_h3_ref2va_pruned_int8_convrot.safetensors'));
   assert.ok(compactPlain.includes('qwen3vl_32b_minimax_h3_int8_convrot.safetensors'));
-  assert.ok(compactPlain.includes('anyflow2_h3_ref2va_33b_4step_bf16.safetensors + style_refine_v2.safetensors'));
-  assert.ok(!compactPlain.includes('×1.0') && !compactPlain.includes('(1.0)') && !compactPlain.includes('×0.8'), 'LoRA strength should not be displayed');
+  assert.ok(compactPlain.includes('anyflow2_h3_ref2va_33b_4step_bf16.safetensors · (0.9x) + style_refine_v2.safetensors · (1.0x)'), 'LoRA strength should display as · (0.9x)');
   assert.ok(!compactPlain.includes('像素超分'), 'off pixel upscaler should be hidden');
   assert.ok(!compactPlain.includes('潜空间二采'), 'off latent upscaler should be hidden');
   assert.ok(compactHtml.includes('stage-prompt-arrow'));

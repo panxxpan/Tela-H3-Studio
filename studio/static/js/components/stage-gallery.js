@@ -439,17 +439,26 @@ function _formatStageStepsCompact(p) {
 
 function _formatStageLoraText(meta, p) {
   const entries = [];
-  const pushLora = (rawName) => {
+  const pushLora = (rawName, rawStrength) => {
     const name = String(rawName || '').trim();
-    if (!_isStageUnset(name)) entries.push(name);
+    if (_isStageUnset(name)) return;
+    let suffix = '';
+    if (rawStrength !== undefined && rawStrength !== null && String(rawStrength).trim() !== '') {
+      const n = Number(rawStrength);
+      if (Number.isFinite(n)) {
+        const txt = Number.isInteger(n) ? n.toFixed(1) : String(n);
+        suffix = ` · (${txt}x)`;
+      }
+    }
+    entries.push(`${name}${suffix}`);
   };
   const mLora = String(meta?.lora || '').trim();
   const primaryLora = !_isStageUnset(mLora) ? mLora : String(p?.lora || '').trim();
-  pushLora(primaryLora);
-  pushLora(p?.lora2);
+  pushLora(primaryLora, p?.lora_strength ?? meta?.lora_strength);
+  pushLora(p?.lora2, p?.lora2_strength);
   if (Array.isArray(p?.extra_loras)) {
     p.extra_loras.forEach(item => {
-      if (item && typeof item === 'object') pushLora(item.file);
+      if (item && typeof item === 'object') pushLora(item.file, item.strength);
     });
   }
   return entries.join(' + ');
