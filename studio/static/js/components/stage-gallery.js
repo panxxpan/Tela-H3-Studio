@@ -35,6 +35,7 @@ import {
 import {
   _classifyRatioJs,
   _normalizeRefmodItems,
+  _parseRefItemModifiers,
   applySuggestedMediaAspect,
   renderRefmodLists,
 } from './media-prompt.js';
@@ -481,6 +482,38 @@ export function copyStagePrompt(kind) {
   }
 }
 
+function _isStageUnset(val) {
+  const low = String(val || '').trim().toLowerCase();
+  return !low || low === 'off' || low === 'none' || low === 'auto';
+}
+
+function _formatStageLoraText(meta, p) {
+  const entries = [];
+  const pushLora = (rawName, rawStrength) => {
+    const name = String(rawName || '').trim();
+    if (_isStageUnset(name)) return;
+    let suffix = '';
+    if (rawStrength !== undefined && rawStrength !== null && String(rawStrength).trim() !== '') {
+      const n = Number(rawStrength);
+      if (Number.isFinite(n)) {
+        const txt = Number.isInteger(n) ? n.toFixed(1) : String(n);
+        suffix = ` · (${txt}x)`;
+      }
+    }
+    entries.push(`${name}${suffix}`);
+  };
+  const mLora = String(meta?.lora || '').trim();
+  const primaryLora = !_isStageUnset(mLora) ? mLora : String(p?.lora || '').trim();
+  pushLora(primaryLora, p?.lora_strength ?? meta?.lora_strength);
+  pushLora(p?.lora2, p?.lora2_strength);
+  if (Array.isArray(p?.extra_loras)) {
+    p.extra_loras.forEach(item => {
+      if (item && typeof item === 'object') pushLora(item.file, item.strength);
+    });
+  }
+  return entries.join(' + ');
+}
+
 export function renderStageParamsFold(kind, item) {
   const fold = document.getElementById(`stParamsFold-${kind}`);
   const briefEl = document.getElementById(`stParamsBrief-${kind}`);
@@ -548,9 +581,7 @@ export function renderStageParamsFold(kind, item) {
   ].filter(Boolean);
 
   const ckptRaw = String(m.checkpoint || (p.checkpoint && p.checkpoint !== 'auto' ? p.checkpoint : '') || '').trim();
-  const loraName = String(m.lora || p.lora || '').trim();
-  const loraOk = loraName && !['none', 'auto'].includes(loraName.toLowerCase());
-  const loraTxt = loraOk ? `${loraName}${p.lora_strength != null ? ` · (${p.lora_strength}x)` : ''}` : '';
+  const loraTxt = _formatStageLoraText(m, p);
   const teRaw = String(p.text_encoder || m.text_encoder || '').trim();
   const teVal = teRaw && teRaw.toLowerCase() !== 'auto' ? teRaw : '';
 
@@ -886,7 +917,20 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
     state.video.singleName = _shotBaseName(p.ref_image);
     state.video.singleUrl = p.ref_image ? ((p.ref_image === prevS && state.video.singleUrl) ? state.video.singleUrl : _restoreUploadUrl(p.ref_image)) : '';
     state.video.multiItems = Array.isArray(p.ref_items)
-      ? p.ref_items.filter(Boolean).map(rp => ({ path: rp, url: _restoreUploadUrl(rp), name: _shotBaseName(rp), media_type: _guessMediaType(rp) }))
+      ? p.ref_items.filter(Boolean).map(rp => {
+          const parsed = _parseRefItemModifiers(rp);
+          const cleanPath = parsed.path;
+          const url = _restoreUploadUrl(cleanPath);
+          return {
+            path: cleanPath,
+            url,
+            thumbUrl: buildThumbUrl(url, '', 360),
+            name: _shotBaseName(cleanPath),
+            media_type: _guessMediaType(cleanPath),
+            sizeMode: parsed.sizeMode,
+            promptOnly: parsed.promptOnly,
+          };
+        }).filter(it => it.path)
       : [];
     renderVidMultiList();
     const prevC = state.video.canvasPath;
@@ -1040,7 +1084,19 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
 
   if (kind === 'image') {
     const imgRefs = Array.isArray(p.ref_images) ? p.ref_images.filter(Boolean) : (p.ref_image ? [p.ref_image] : []);
-    state.image.refs = imgRefs.map(rp => ({ path: rp, url: _restoreUploadUrl(rp), name: _shotBaseName(rp) }));
+    state.image.refs = imgRefs.map(rp => {
+      const parsed = _parseRefItemModifiers(rp);
+      const cleanPath = parsed.path;
+      const url = _restoreUploadUrl(cleanPath);
+      return {
+        path: cleanPath,
+        url,
+        thumbUrl: buildThumbUrl(url, '', 360),
+        name: _shotBaseName(cleanPath),
+        sizeMode: parsed.sizeMode,
+        promptOnly: parsed.promptOnly,
+      };
+    }).filter(it => it.path);
     renderImgRefList();
     state.image.canvasPath = p.canvas_path || '';
     state.image.canvasName = _shotBaseName(p.canvas_path);
@@ -1106,18 +1162,22 @@ export function applyMetaParamsToWorkspace(kind, rawParams) {
   const rawRoles = Array.isArray(p.extra_ref_roles) ? p.extra_ref_roles : [];
   const knownRoles = new Set(['outfit', 'prop', 'bg', 'symbol', 'face', 'other']);
   state.swap.extraRefs = rawExtra.map((rp, idx) => {
+    const parsed = _parseRefItemModifiers(rp);
+    const cleanPath = parsed.path;
     const r = String(rawRoles[idx] || 'outfit').trim() || 'outfit';
     const isKnown = knownRoles.has(r);
-    const url = _restoreUploadUrl(rp);
+    const url = _restoreUploadUrl(cleanPath);
     return {
-      path: rp,
+      path: cleanPath,
       url,
       thumbUrl: buildThumbUrl(url, '', 360),
-      name: _shotBaseName(rp),
+      name: _shotBaseName(cleanPath),
       role: isKnown ? r : 'custom',
       customRole: isKnown ? '' : r,
+      sizeMode: parsed.sizeMode,
+      promptOnly: parsed.promptOnly,
     };
-  });
+  }).filter(it => it.path);
   state.swap.maskPath = p.ref_mask || '';
   const psMaskBtn = document.getElementById('psMaskBtn');
   if (psMaskBtn) psMaskBtn.textContent = _shotBaseName(p.ref_mask) || '上传黑白遮罩 (可选)';

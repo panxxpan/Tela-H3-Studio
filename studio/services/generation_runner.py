@@ -686,7 +686,8 @@ def _worker_gen_image(
     cm_mode = (getattr(req, "color_match", "off") or "off").strip().lower()
     if cm_mode in ("reinhard", "mean"):
         cm_src_raw = (req.canvas_path or "").strip() if ((req.image_submode or "").strip().lower() == "inpaint" and (req.canvas_path or "").strip()) else (refs[0] if refs else "")
-        if cm_src_raw and app_attr("_color_match_image", _color_match_image)(out_path, Path(cm_src_raw), cm_mode):
+        cm_src_path = _parse_ref_item_modifiers(cm_src_raw)["path"]
+        if cm_src_path and app_attr("_color_match_image", _color_match_image)(out_path, Path(cm_src_path), cm_mode):
             if tasks is not None:
                 tasks.log(f"已应用源图色彩还原 ({cm_mode})。")
 
@@ -1332,7 +1333,7 @@ def _worker_gen_swap(
         extra_imgs: list[Path] = []
         extra_roles: list[str] = []
         for idx, raw_extra in enumerate(req.extra_ref_images):
-            cleaned_extra = str(raw_extra or "").strip()
+            cleaned_extra = _parse_ref_item_modifiers(str(raw_extra or ""))["path"]
             if cleaned_extra and Path(cleaned_extra).is_file():
                 extra_imgs.append(Path(cleaned_extra))
                 extra_roles.append(str(raw_roles[idx]).strip() if idx < len(raw_roles) else "")

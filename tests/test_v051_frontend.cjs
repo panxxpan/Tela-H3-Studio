@@ -968,9 +968,36 @@ test('v0.5.4 UI: PR #73 compact stage params, collapsible prompt, 19x19 star & i
   assert.ok(paramsHtml.includes('stage-params-models'));
   assert.ok(paramsHtml.includes('<wbr>'));
   assert.ok(paramsHtml.includes('· (0.9x)'));
+  assert.ok(!paramsHtml.includes(' + '));
   assert.ok(paramsHtml.includes('5m 52s'));
   assert.ok(!paramsHtml.includes('潜空间二采'));
   assert.ok(!paramsHtml.includes('像素超分'));
+  ctx.renderStageParamsFold('video', {
+    ...longItem,
+    meta: {
+      ...longItem.meta,
+      lora: 'auto',
+      lora_strength: 0.9,
+      params: {
+        ...longItem.meta.params,
+        lora: 'primary_lora.safetensors',
+        lora_strength: null,
+        lora2: 'style_refine_v2.safetensors',
+        lora2_strength: 1,
+        extra_loras: [
+          { file: 'none', strength: 0.5 },
+          { file: 'detail_boost.safetensors', strength: 0.6 },
+        ],
+      },
+    },
+  });
+  const multiLoraPlain = doc.getElementById('stParamsBody-video').innerHTML.replace(/<wbr>/g, '');
+  assert.ok(
+    multiLoraPlain.includes('primary_lora.safetensors · (0.9x) + style_refine_v2.safetensors · (1.0x) + detail_boost.safetensors · (0.6x)'),
+    multiLoraPlain
+  );
+  assert.ok(!multiLoraPlain.includes('none · (0.5x)'), multiLoraPlain);
+  ctx.renderStageParamsFold('video', longItem);
   ctx.toggleStagePromptExpand('video');
   assert.equal(JSON.parse(lsMap.get('tela.ui.stagePromptExpanded')).video, true);
   assert.ok(doc.getElementById('stParamsBody-video').innerHTML.includes('stage-prompt-text expanded'));
@@ -1513,6 +1540,80 @@ test('v0.5.6 UI: Storyboard global audio reference (<Audio 1>) & Infinite Canvas
   const canvasSrc = read('studio/static/canvas/tela-canvas.js');
   assert.ok(canvasSrc.includes('async function resumeRunningNodes()'));
   assert.ok(canvasSrc.includes('void resumeRunningNodes();'));
+});
+
+test('ref :match/:max/:prompt replay strips modifiers for preview URLs, media type, UI state & re-format', () => {
+  const { ctx, doc } = createFrontendEnv();
+  const winImg1 = 'D:\\Studio\\outputs\\uploads\\hero_a.png';
+  const winImg2 = 'D:\\Studio\\outputs\\uploads\\hero_b.png';
+  const winVid1 = 'D:\\Studio\\outputs\\uploads\\motion_ref.mp4';
+
+  // Parser preserves Windows drive letters and strips chained modifiers in any order
+  assert.deepEqual(
+    { ...ctx._parseRefItemModifiers(`${winImg1}:match:prompt`) },
+    { path: winImg1, sizeMode: 'match', promptOnly: true }
+  );
+  assert.deepEqual(
+    { ...ctx._parseRefItemModifiers(`${winImg2}:prompt:max`) },
+    { path: winImg2, sizeMode: 'max', promptOnly: true }
+  );
+
+  // Video multiref replay
+  ctx.applyMetaParamsToWorkspace('video', {
+    video_submode: 'multiref',
+    ref_items: [`${winImg1}:match`, `${winImg2}:max:prompt`, `${winVid1}:prompt`],
+  });
+  assert.equal(ctx.state.video.multiItems.length, 3);
+  const [m0, m1, m2] = ctx.state.video.multiItems;
+  assert.equal(m0.path, winImg1);
+  assert.equal(m0.name, 'hero_a.png');
+  assert.equal(m0.url, '/outputs/uploads/hero_a.png');
+  assert.ok(!m0.thumbUrl.includes('%3Amatch'), m0.thumbUrl);
+  assert.equal(m0.media_type, 'image');
+  assert.equal(m0.sizeMode, 'match');
+  assert.equal(m0.promptOnly, false);
+
+  assert.equal(m1.path, winImg2);
+  assert.equal(m1.sizeMode, 'max');
+  assert.equal(m1.promptOnly, true);
+  assert.equal(m1.url, '/outputs/uploads/hero_b.png');
+
+  assert.equal(m2.path, winVid1);
+  assert.equal(m2.media_type, 'video');
+  assert.equal(m2.sizeMode, '');
+  assert.equal(m2.promptOnly, true);
+
+  const multiHtml = doc.getElementById('pVidMultiList').innerHTML;
+  assert.ok(multiHtml.includes('value="match" selected'), multiHtml);
+  assert.ok(multiHtml.includes('value="max" selected'), multiHtml);
+  assert.ok(!multiHtml.includes('%3Amatch') && !multiHtml.includes('%3Amax'), multiHtml);
+
+  // Image refs replay
+  ctx.applyMetaParamsToWorkspace('image', {
+    ref_images: [`${winImg1}:match`, `${winImg2}:max:prompt`],
+  });
+  assert.equal(ctx.state.image.refs[0].path, winImg1);
+  assert.equal(ctx.state.image.refs[0].url, '/outputs/uploads/hero_a.png');
+  assert.equal(ctx.state.image.refs[0].sizeMode, 'match');
+  assert.equal(ctx.state.image.refs[1].sizeMode, 'max');
+  assert.equal(ctx.state.image.refs[1].promptOnly, true);
+
+  // Swap extra refs replay
+  ctx.applyMetaParamsToWorkspace('swap', {
+    role_image: winImg1,
+    guide_video: winVid1,
+    extra_ref_images: [`${winImg2}:match`, `${winImg1}:max:prompt`],
+    extra_ref_roles: ['bg', 'outfit'],
+  });
+  assert.equal(ctx.state.swap.extraRefs[0].path, winImg2);
+  assert.equal(ctx.state.swap.extraRefs[0].url, '/outputs/uploads/hero_b.png');
+  assert.equal(ctx.state.swap.extraRefs[0].sizeMode, 'match');
+  assert.equal(ctx.state.swap.extraRefs[1].sizeMode, 'max');
+  assert.equal(ctx.state.swap.extraRefs[1].promptOnly, true);
+
+  // Re-formatting prevents duplicate suffixes and allows reverting to Auto
+  assert.equal(ctx._formatRefWithModifiers({ path: `${winImg1}:match`, sizeMode: 'max', promptOnly: false }), `${winImg1}:max`);
+  assert.equal(ctx._formatRefWithModifiers({ path: `${winImg1}:match:prompt`, sizeMode: '', promptOnly: false }), winImg1);
 });
 
 

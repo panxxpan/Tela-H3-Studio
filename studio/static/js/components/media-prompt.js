@@ -703,9 +703,37 @@ export function _dropDimPill(meta) {
     : '';
 }
 
+export function _parseRefItemModifiers(raw) {
+  let rem = String(raw || '').trim();
+  if (!rem) return { path: '', sizeMode: '', promptOnly: false };
+  let sizeMode = '';
+  let promptOnly = false;
+  while (rem) {
+    const low = rem.toLowerCase();
+    if (low.endsWith(':prompt') && rem.length > 7) {
+      promptOnly = true;
+      rem = rem.slice(0, -7);
+      continue;
+    }
+    if (low.endsWith(':match') && rem.length > 6) {
+      sizeMode = 'match';
+      rem = rem.slice(0, -6);
+      continue;
+    }
+    if (low.endsWith(':max') && rem.length > 4) {
+      sizeMode = 'max';
+      rem = rem.slice(0, -4);
+      continue;
+    }
+    break;
+  }
+  return { path: rem.trim(), sizeMode, promptOnly };
+}
+
 export function _formatRefWithModifiers(it) {
   if (!it || !it.path) return '';
-  let out = String(it.path);
+  let out = _parseRefItemModifiers(it.path).path;
+  if (!out) return '';
   const sz = String(it.sizeMode || '').trim().toLowerCase();
   if (sz === 'match' || sz === 'max') out += ':' + sz;
   if (it.promptOnly) out += ':prompt';
@@ -1418,6 +1446,7 @@ registerActions({
   attachRefReorderHandlers,
   _refChipOrdHtml,
   _dropDimPill,
+  _parseRefItemModifiers,
   _formatRefWithModifiers,
   setRefItemMod,
   toggleRefPromptOnly,
