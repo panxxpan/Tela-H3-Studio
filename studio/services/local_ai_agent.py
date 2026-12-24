@@ -791,6 +791,19 @@ def _extract_http_reply(data: dict[str, Any]) -> str:
     return ""
 
 
+class _WinCleanupTolerantTemporaryDirectory(TemporaryDirectory):
+    """TemporaryDirectory whose cleanup errors do not replace a completed CLI result."""
+
+    def cleanup(self) -> None:
+        try:
+            super().cleanup()
+        except OSError:
+            # Windows CLI/file services can briefly retain handles after exit.
+            # The model response is already available at this point; leaving a
+            # stale temp directory is preferable to surfacing HTTP 500.
+            pass
+
+
 def _run_cli_subprocess(
     argv: list[str],
     *,
@@ -938,7 +951,7 @@ def run_local_agent_chat(
     exe = agent["path"]
     aid = agent["id"]
     name = agent["name"]
-    with TemporaryDirectory(prefix="tela_ai_agent_") as td:
+    with _WinCleanupTolerantTemporaryDirectory(prefix="tela_ai_agent_") as td:
         tmpdir = Path(td)
         if aid == "antigravity":
             img_paths = _write_temp_images(tmpdir, images)
@@ -1011,27 +1024,33 @@ def run_local_agent_chat(
             reply = (proc.stdout or "").strip()
         elif aid == "doubao":
             img_paths = _write_temp_images(tmpdir, images)
-            if img_paths or len(prompt_text) > 3500 or "\n" in prompt_text:
-                pfile = tmpdir / "prompt.txt"
-                body = (f"{_format_image_manifest(img_paths, use_abs=True)}\n\n" if img_paths else "") + prompt_text
-                pfile.write_text(body, encoding="utf-8")
-                if img_paths:
-                    img_names = ", ".join(p.name for p in img_paths)
-                    instr = (
-                        f"Read prompt.txt in the current workspace directory and inspect ALL {len(img_paths)} image files listed in prompt.txt ({img_names}) in order — do not skip any image. "
-                        "Follow every instruction strictly and output ONLY the final requested result with no extra commentary."
-                    )
-                else:
-                    instr = (
-                        "Read prompt.txt in the current workspace directory. "
-                        "Follow every instruction strictly and output ONLY the final requested result with no extra commentary."
-                    )
-                args = ["-p", instr]
+            doubao_stdin_text = ""
+            if img_paths:
+                img_names = ", ".join(p.name for p in img_paths)
+                doubao_stdin_text = (
+                    f"{_format_image_manifest(img_paths, use_abs=True)}\n\n"
+                    f"Inspect ALL {len(img_paths)} image files listed above ({img_names}) in order — do not skip any image. "
+                    "Follow every instruction strictly and output ONLY the final requested result with no extra commentary.\n\n"
+                    f"{prompt_text}"
+                )
+                # Current Doubao CLI sandbox needs explicit permission to read
+                # the staged image files. The prompt is passed via stdin, so no
+                # prompt.txt read permission is required.
+                args = ["-p", "-", "--permission-mode", "always_allow"]
+            elif len(prompt_text) > 3500 or "\n" in prompt_text:
+                doubao_stdin_text = prompt_text
+                args = ["-p", "-"]
             else:
                 args = ["-p", prompt_text]
             if model_override:
                 args += ["--model", model_override]
-            proc = _run_cli_subprocess(_cli_argv(exe, args), cwd=td, stdin_text="", timeout=timeout, agent_name=name)
+            proc = _run_cli_subprocess(
+                _cli_argv(exe, args),
+                cwd=td,
+                stdin_text=doubao_stdin_text,
+                timeout=timeout,
+                agent_name=name,
+            )
             _raise_cli_err(proc, name)
             try:
                 reply = _parse_generic_json_output(proc.stdout)
