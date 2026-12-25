@@ -4,7 +4,7 @@
   const storageKey = 'tela.ui.language';
   const languages = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English' };
   const han = /[\u3400-\u9fff]+/g;
-  const attributes = ['title', 'placeholder', 'aria-label', 'alt', 'label'];
+  const attributes = ['title', 'placeholder', 'aria-label', 'alt', 'label', 'data-tip'];
   const excluded = 'script,style,[data-i18n-skip],#pCliOut,#hudPre';
   const records = new WeakMap();
   const missing = new Set();
@@ -38,7 +38,7 @@
     if (Object.prototype.hasOwnProperty.call(dictionary, trimmed)) return restore(source.replace(trimmed, dictionary[trimmed]));
     // File paths and filenames are data, even when they contain Chinese UI words.
     const saved = [];
-    source = source.replace(/(?:[A-Za-z]:[\\/]|https?:\/\/)[^\s<>"'）)，。：；！？、】》]+|[^\s<>"'\\/]+\.(?:safetensors|gguf|json|png|jpg|jpeg|webp|mp4|mov|mkv|wav|mp3|flac|m4a|ogg)\b/gi,
+    source = source.replace(/(?:[A-Za-z]:[\\/]|https?:\/\/)[^\s<>"'）)，。：；！？、】》]+|[^\s<>"'\\/:：，。；！？、]+\.(?:safetensors|gguf|json|png|jpg|jpeg|webp|mp4|mov|mkv|wav|mp3|flac|m4a|ogg)\b/gi,
       value => { saved.push(value); return `\ue002${saved.length - 1}\ue003`; });
     // Prefer complete contextual messages, including when surrounded by icons or punctuation.
     const pattern = messagePatterns[language];
@@ -138,10 +138,24 @@
     language = 'zh-CN';
   });
 
+  function localizeNativeDialogs() {
+    try {
+      if (typeof window.confirm === 'function') {
+        const confirmNative = window.confirm.bind(window);
+        window.confirm = message => confirmNative(text(message));
+      }
+      if (typeof window.prompt === 'function') {
+        const promptNative = window.prompt.bind(window);
+        window.prompt = (message, defaultValue) => promptNative(text(message), defaultValue);
+      }
+    } catch { /* Native dialog functions may be read-only in some environments. */ }
+  }
+
   window.I18n = { ready, text, protect, taskText, setLanguage, sourceText, refresh, missing,
     get language() { return language; } };
   document.addEventListener('DOMContentLoaded', async () => {
     await ready;
+    localizeNativeDialogs();
     observer = new MutationObserver(changes => {
       observer.disconnect();
       // Only inspect changed subtrees, not the whole application on every log update.

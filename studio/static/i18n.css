@@ -1,4 +1,5 @@
 /* English labels need wrapping rather than truncation; Chinese styling is unchanged. */
+html[lang="en"] .tc-stage.file-drag::after { content: 'Drop to create image / video / audio asset nodes'; }
 .language-switch { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .language-switch button { border: 0; background: transparent; cursor: pointer; color: var(--ink-2); font-size: 12px; padding: 4px 2px; }
 .language-switch button[aria-pressed="true"] { color: var(--blue); font-weight: 700; }

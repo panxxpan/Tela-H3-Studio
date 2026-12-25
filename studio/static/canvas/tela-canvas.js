@@ -179,7 +179,7 @@
     const studio = readStudioVersion();
     const studioRange = compat.tela_studio || compat.compatible_tela || '';
     if (studioRange && !satisfiesRange(studio, studioRange)) {
-      return { ok: false, reason: `补丁仅支持 Tela Studio ${studioRange}，当前为 ${studio || '未知版本'}。` };
+      return { ok: false, reason: `补丁仅支持 Tela Studio ${studioRange}（当前为 ${studio || '未知版本'}）。` };
     }
     if (Number(compat.canvas_schema) && Number(compat.canvas_schema) !== 1) {
       return { ok: false, reason: '当前画布存档结构与补丁版本不匹配。' };
@@ -2009,7 +2009,7 @@
             <option value="fold" ${item.mode === 'fold' ? 'selected' : ''}>fold</option>
             <option value="ref" ${item.mode === 'ref' ? 'selected' : ''}>ref</option>
           </select>
-          <button type="button" class="tc-icon-btn tc-extra-remove" data-act="remove-lora-row" data-list="${listKey}" data-idx="${idx}" title="移除">×</button>
+          <button type="button" class="tc-icon-btn tc-extra-remove" data-act="remove-lora-row" data-list="${listKey}" data-idx="${idx}" title="移除该 LoRA">×</button>
         </div>`).join('');
       const extraLoraBlock = `
         <div class="tc-extra-head">
@@ -2704,7 +2704,7 @@
   }
 
   function savePreset(n) {
-    const name = window.prompt('模板名称', n.data.title + ' 提示词');
+    const name = window.prompt('模板名称', n.data.title + ' ' + (window.I18n?.text?.('提示词') || '提示词'));
     if (!name) return;
     const presets = getPresets();
     presets.push({
@@ -5514,7 +5514,7 @@
           <div class="tc-asset-head-actions">
             <button type="button" id="tcAssetSelect" class="tc-asset-select-btn">选择</button>
             <button type="button" id="tcAssetRefresh" title="刷新">↻</button>
-            <button type="button" id="tcAssetClose" title="关闭">×</button>
+            <button type="button" id="tcAssetClose" title="关闭窗口">×</button>
           </div>
         </div>
         <div class="tc-asset-tabs">
@@ -5553,7 +5553,7 @@
         <div class="tc-update-dialog" role="dialog" aria-modal="true" aria-label="画布补丁更新">
           <div class="tc-update-h">
             <div><b>画布补丁更新</b><span class="sub">仅检查本画布补丁，不替换 Tela Studio 本体</span></div>
-            <button type="button" class="tc-btn" id="tcUpdateClose" title="关闭">×</button>
+            <button type="button" class="tc-btn" id="tcUpdateClose" title="关闭窗口">×</button>
           </div>
           <div class="tc-update-b">
             <div class="tc-update-card">
@@ -5592,7 +5592,7 @@
         <div class="tc-config-dialog" role="dialog" aria-modal="true" aria-label="画布配置中心">
           <div class="tc-config-head">
             <div><b>配置中心</b><span class="sub">名称、参数、LoRA、双采与二采方案同步自 Tela Studio 工作台</span></div>
-            <button type="button" class="tc-btn" id="tcConfigClose" title="关闭">×</button>
+            <button type="button" class="tc-btn" id="tcConfigClose" title="关闭窗口">×</button>
           </div>
           <div class="tc-config-tools">
             <input class="tc-input" id="tcConfigSearch" placeholder="搜索预设名称、用途或 LoRA…" />
