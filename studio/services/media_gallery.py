@@ -1451,6 +1451,7 @@ def list_gallery_items(
 ) -> dict[str, Any]:
     out_dir = Path(app_attr("OUTPUT_DIR", OUTPUT_DIR))
     want = (kind or "").strip().lower()
+    paginated = page >= 1 and page_size >= 1
     per_kind_limit = max(1, min(500, int(limit))) if limit and int(limit) > 0 else 500
     stars_map = _load_gallery_stars()
     hist_elapsed = _history_elapsed_lookup()
@@ -1466,6 +1467,8 @@ def list_gallery_items(
         base_resolved = d.resolve()
         for p in d.rglob("*"):
             if not p.is_file() or p.suffix.lower() not in (".png", ".jpg", ".webp", ".mp4"):
+                continue
+            if want == "video" and p.suffix.lower() != ".mp4":
                 continue
             if p.name.endswith("_orig_ref.mp4") or _SEG_TMP_RE.search(p.name):
                 continue
@@ -1569,12 +1572,16 @@ def list_gallery_items(
                     except (OSError, ValueError):
                         pass
             folder_items.append(item_entry)
-        folder_items.sort(key=lambda x: x["mtime"], reverse=True)
-        items.extend(folder_items[:per_kind_limit])
+        if paginated:
+            items.extend(folder_items)
+        else:
+            folder_items.sort(key=lambda x: x["mtime"], reverse=True)
+            items.extend(folder_items[:per_kind_limit])
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    items = items[:500]
+    if not paginated:
+        items = items[:500]
     total = len(items)
-    if page >= 1 and page_size >= 1:
+    if paginated:
         ps = max(1, min(100, int(page_size)))
         total_pages = max(1, math.ceil(total / ps))
         cur_page = min(int(page), total_pages)
