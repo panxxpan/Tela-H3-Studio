@@ -1,0 +1,2 @@
+# ImageHub 后端仅使用 Python 标准库与 Windows 自带能力。
+# ComfyUI、Tela Studio、模型和 NVIDIA 驱动需要另行安装。

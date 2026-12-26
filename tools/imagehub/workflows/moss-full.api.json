@@ -1,0 +1,244 @@
+{
+  "16": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "395",
+        0
+      ],
+      "positive": [
+        "347",
+        0
+      ],
+      "negative": [
+        "349",
+        0
+      ],
+      "latent_image": [
+        "317",
+        0
+      ],
+      "steps": [
+        "375",
+        0
+      ],
+      "cfg": [
+        "377",
+        0
+      ],
+      "denoise": [
+        "429",
+        0
+      ],
+      "seed": 34997994907612,
+      "sampler_name": "euler",
+      "scheduler": "simple"
+    }
+  },
+  "19": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "1:1 (Square)",
+      "megapixels": 2,
+      "multiple": 8
+    }
+  },
+  "22": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": [
+        "313",
+        0
+      ],
+      "height": [
+        "315",
+        0
+      ],
+      "batch_size": 1
+    }
+  },
+  "23": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "16",
+        0
+      ],
+      "vae": [
+        "309",
+        0
+      ]
+    }
+  },
+  "25": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "29",
+        0
+      ],
+      "text": [
+        "362",
+        0
+      ]
+    }
+  },
+  "26": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "29",
+        0
+      ],
+      "text": "2D anime, cel shading, cartoon face, oversized anime eyes, thick outlines, flat shading, exaggerated facial proportions, mature woman, sharp jawline, prominent cheekbones, heavy makeup, doll-like plastic skin, waxy skin, rigid hair clumps, artificial hair strands, excessive sharpness, harsh contrast, oversaturated colors, flat lighting, cluttered background, multiple characters, text, watermark"
+    }
+  },
+  "27": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    }
+  },
+  "28": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_sft_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "29": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    }
+  },
+  "76": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "CHARACTER SHEET — ZHOU YI'AN, 28, ordinary quiet Chinese municipal-office clerk worn down by family overprotection. 2x2 grid, four equal panels, thin gutters, exact same slender East Asian young man in every panel. Small panel labels in corners: \"FACE FRONT / FACE SIDE / BODY FRONT / BACK\".\n\nPanel 1 (top left) — FACE FRONT: head-and-shoulders close-up, face directly toward camera, eyes looking straight into the lens with a tired, restrained, slightly guarded everyday expression, mouth closed cleanly. Only a subtle hint of fatigue in his eyes — the skin itself is clear and even, matte, with visible natural pores, no makeup.\nPanel 2 (top right) — FACE SIDE: same head-and-shoulders scale, a strict 90-degree side profile turn facing right, showing his slightly forward-leaning neck posture, neat short black hair and quiet jawline.\nPanel 3 (bottom left) — BODY FRONT (NO FACE): front full-body upright view from neck down to shoes with generous floor margin below the soles. The panel's top edge cuts horizontally just below the chin, so the head is completely outside the frame: no eyes, nose, mouth or face visible; only neck, collar, slightly slumped shoulders, empty relaxed hands at sides, trousers and sneakers down to the floor.\nPanel 4 (bottom right) — BACK: full rear view from head to shoes with generous floor margin, same standing spot as Panel 3, no face visible, short slightly messy black hair at nape and rear seam of his grey-brown zip jacket.\n\nThe man: 28-year-old ordinary East Asian man, slightly lean frame with mildly rounded forward shoulders, matte natural skin planes, realistic eyebrows, slightly tousled matte black short hair with natural forehead strands, the face of a young man quietly tired of having every life choice made for him.\n\nWearing: an unpadded, slightly lived-in matte warm grey-brown (#7B7872) cotton twill zip-up blouson jacket left half-zipped at the collar, worn over a muted cool pale grey (#D4D6D8) fine-knit crewneck sweater showing cleanly at the neck and wrists; straight-cut dark charcoal (#34383D) cotton trousers with natural leg creasing; slightly worn matte grey-and-off-white low-top everyday sneakers. Geometry-aware cotton weave and fine knit structure, fibers following natural folds, grazing light revealing subtle raised weave, no flat printed texture, no shoulder padding.\n\nPosture: slightly inward-slumped relaxed shoulders, arms resting naturally at sides in a neutral A-pose, empty relaxed hands clearly outside pockets, no props.\n\nStudio: seamless flat neutral mid-grey backdrop (#808080) in all four panels. Soft even neutral-white light (5000K) from the front, low contrast, gentle natural contact shadow only under the shoes. No colour cast, no warm or cool tint, no directional rim light, no vignette. Same exposure in every panel.\n\nReference: After Yang (2021) contemporary East Asian realism fused with Aki Kaurismäki deadpan clarity.\n\nAVOID —\nFACE: no idol pretty-boy features, no glossy TV-drama skin, no large double eyelids, no heavy dark under-eye bags, no crying look, no face in Panel 3 or Panel 4.\nBODY: no hands inside pockets, no cropped feet or shoes, no held objects, no muscular superhero build.\nLIGHT: no warm amber or blue cast, no rim light, no dramatic shadows.\nFORMAT: no environment background, no thick borders, no header banners, no second person, no stray text beyond small panel labels.\n\nReal film-grade matte skin and cotton twill texture, fine organic film grain, identical character identity across all four panels."
+    }
+  },
+  "355": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 1.5
+    }
+  },
+  "356": {
+    "class_type": "PrimitiveInt",
+    "inputs": {
+      "value": 35
+    }
+  },
+  "357": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 2.5
+    }
+  },
+  "358": {
+    "class_type": "PrimitiveInt",
+    "inputs": {
+      "value": 8
+    }
+  },
+  "360": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 1
+    }
+  },
+  "394": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "396",
+        0
+      ],
+      "lora_name": "feverdream-epoch-07.safetensors",
+      "strength_model": 0.5
+    }
+  },
+  "395": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "394",
+        0
+      ],
+      "lora_name": "TJFilmMoss_V1.safetensors",
+      "strength_model": 0.7000000000000002
+    }
+  },
+  "397": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_base_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "415": {
+    "class_type": "PrimitiveBoolean",
+    "inputs": {
+      "value": false
+    }
+  },
+  "417": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 0.8
+    }
+  },
+  "424": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "on_false": [
+        "22",
+        0
+      ],
+      "on_true": [
+        "425",
+        0
+      ],
+      "switch": [
+        "426",
+        0
+      ]
+    }
+  },
+  "427": {
+    "class_type": "PrimitiveFloat",
+    "inputs": {
+      "value": 1
+    }
+  },
+  "429": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "on_false": [
+        "427",
+        0
+      ],
+      "on_true": [
+        "428",
+        0
+      ],
+      "switch": [
+        "426",
+        0
+      ]
+    }
+  },
+  "437": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "23",
+        0
+      ],
+      "filename_prefix": "特效"
+    }
+  }
+}

@@ -1,0 +1,302 @@
+{
+  "479": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "qwen_image_2.1_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "480": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "type": "qwen_image",
+      "device": "default"
+    }
+  },
+  "481": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+    }
+  },
+  "482": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": [
+        "13",
+        0
+      ],
+      "height": [
+        "13",
+        1
+      ],
+      "batch_size": 1
+    }
+  },
+  "488": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "model": [
+        "479",
+        0
+      ],
+      "clip": [
+        "480",
+        0
+      ],
+      "lora_name": "qwen2.1角色卡-4.safetensors",
+      "strength_model": 1,
+      "strength_clip": 1
+    }
+  },
+  "491": {
+    "class_type": "SAMLoader",
+    "inputs": {
+      "model_name": "sam_vit_b_01ec64.pth",
+      "device_mode": "AUTO"
+    }
+  },
+  "484": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "488",
+        0
+      ],
+      "positive": [
+        "487",
+        0
+      ],
+      "negative": [
+        "487",
+        1
+      ],
+      "latent_image": [
+        "485",
+        0
+      ],
+      "seed": 644041965768910,
+      "steps": 25,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1
+    }
+  },
+  "486": {
+    "class_type": "QwenImage21Cache",
+    "inputs": {
+      "device": "auto",
+      "dtype": "default"
+    }
+  },
+  "483": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "484",
+        0
+      ],
+      "vae": [
+        "481",
+        0
+      ]
+    }
+  },
+  "490": {
+    "class_type": "UltralyticsDetectorProvider",
+    "inputs": {
+      "model_name": "bbox/face_yolov8m.pt"
+    }
+  },
+  "493": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "489",
+        1
+      ]
+    }
+  },
+  "496": {
+    "class_type": "SplitImageWithAlpha",
+    "inputs": {
+      "image": [
+        "483",
+        0
+      ]
+    }
+  },
+  "489": {
+    "class_type": "FaceDetailer",
+    "inputs": {
+      "image": [
+        "498",
+        0
+      ],
+      "model": [
+        "479",
+        0
+      ],
+      "clip": [
+        "480",
+        0
+      ],
+      "vae": [
+        "481",
+        0
+      ],
+      "positive": [
+        "492",
+        0
+      ],
+      "negative": [
+        "492",
+        1
+      ],
+      "bbox_detector": [
+        "490",
+        0
+      ],
+      "sam_model_opt": [
+        "491",
+        0
+      ],
+      "guide_size": 1024,
+      "guide_size_for": true,
+      "max_size": 2048,
+      "seed": 758932519063530,
+      "steps": 25,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 0.4,
+      "feather": 10,
+      "noise_mask": true,
+      "force_inpaint": true,
+      "bbox_threshold": 0.5,
+      "bbox_dilation": 10,
+      "bbox_crop_factor": 2,
+      "sam_detection_hint": "center-1",
+      "sam_dilation": 0,
+      "sam_threshold": 0.93,
+      "sam_bbox_expansion": 0,
+      "sam_mask_hint_threshold": 0.7,
+      "sam_mask_hint_use_negative": "False",
+      "drop_size": 10,
+      "wildcard": "",
+      "cycle": 1,
+      "inpaint_model": false,
+      "noise_mask_feather": 20,
+      "tiled_encode": false,
+      "tiled_decode": false
+    }
+  },
+  "492": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "clip": [
+        "480",
+        0
+      ],
+      "prompt": "皮肤真实自然，可见毛孔，细小绒毛，鼻翼和脸颊轻微泛红，肤色略不均匀，半哑光皮肤，没有油亮反光，真实照片质感",
+      "negative_prompt": "",
+      "resolution": 1024
+    }
+  },
+  "497": {
+    "class_type": "UpscaleModelLoader",
+    "inputs": {
+      "model_name": "OmniSR_X2_DIV2K.safetensors"
+    }
+  },
+  "498": {
+    "class_type": "ImageUpscaleWithModel",
+    "inputs": {
+      "upscale_model": [
+        "497",
+        0
+      ],
+      "image": [
+        "496",
+        0
+      ]
+    }
+  },
+  "494": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "489",
+        0
+      ],
+      "filename_prefix": "4view/image_2.1_修脸"
+    }
+  },
+  "461": {
+    "class_type": "SaveImageAdvanced",
+    "inputs": {
+      "images": [
+        "483",
+        0
+      ],
+      "filename_prefix": "4view/image_2.1"
+    }
+  },
+  "485": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "on_false": [
+        "487",
+        2
+      ],
+      "on_true": [
+        "482",
+        0
+      ],
+      "switch": true
+    }
+  },
+  "13": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "16:9 (Widescreen)",
+      "megapixels": 0.7,
+      "multiple": 32
+    }
+  },
+  "499": {
+    "class_type": "YishiqiImageCompare",
+    "inputs": {
+      "image_a": [
+        "494",
+        0
+      ],
+      "image_b": [
+        "461",
+        0
+      ]
+    }
+  },
+  "487": {
+    "class_type": "TextEncodeQwenImage21",
+    "inputs": {
+      "clip": [
+        "488",
+        1
+      ],
+      "images.image_1": [
+        "470",
+        0
+      ],
+      "vae": [
+        "481",
+        0
+      ],
+      "prompt": "角色设定参考图，同一角色的五个视角正交排布在同一张浅灰色背景上，分成两行，五个视角各自占据独立区域，区域大小一致、彼此之间留等宽贯通的空隙，空隙内不出现任何人物、头发、衣角或投影，便于后期按固定坐标整格切分。第一行两张头肩特写，左边一张是正面正对镜头，右边一张是四分之三侧脸，头部向左转四十五度，能看到一只耳朵、鼻梁侧影和较远一侧的眼睛；两张头肩特写的人物居于各自区域正中，肩膀两侧各留出约百分之十的余量，肩线完整不被裁断。第二行三张全身站姿：左边一张是正面全身，画面从颈部截断，头部完全不在画面内，只到肩膀和衣领；中间一张是背面全身，完整显示后脑、头发、背部、双腿和脚；右边一张是四分之三侧身全身，同样从颈部截断，头部完全不在画面内。三张全身站姿的人物各自完整居于所在区域内，脚底距区域底边留出约百分之五的余量，身体两侧各留出约百分之八的余量，双脚完整可见不被裁切，任何肢体、衣摆、发尾都不跨越区域边界、不进入相邻格。同一角色在这五个视角里的服装、发型、鞋履完全一致，身材比例统一，人物直立、双手自然下垂、无动作。年轻东亚女性面部近距离特写，脸部占据画面约75%，保留完整额头、双眼、鼻子、嘴唇、下巴和少量肩颈。扎着双马尾，发色呈粉色，戴着淡蓝色耳饰，白皙自然肤色，淡蓝色通透瞳孔，淡粉眼影，纤细自然眼线，睫毛根根分明，清淡腮红，水润淡粉嘴唇。皮肤纹理细节和毛孔清晰可见。背景是均匀的中性浅灰色，接近百分之十八灰，无渐变无纹理，各区域背景明暗完全一致，人物轮廓与背景明暗分明、边缘清晰不融合，人物脚下无投影、身体不投射任何阴影到相邻区域。写实摄影质感，柔和均匀的棚拍布光，画面干净无文字、无标注、无水印、无边框装饰线。",
+      "negative_prompt": "",
+      "resolution": 1024
+    }
+  }
+}

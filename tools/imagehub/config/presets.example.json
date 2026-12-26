@@ -1,0 +1,250 @@
+{
+  "version": "0.3.0",
+  "paths": {
+    "comfy_url": "http://127.0.0.1:8188",
+    "comfy_root": "C:\\ComfyUI",
+    "comfy_python": "C:\\ComfyUI\\.venv\\Scripts\\python.exe",
+    "comfy_main": "C:\\ComfyUI\\main.py",
+    "tela_root": "C:\\TelaStudio\\tela",
+    "tela_exe": "C:\\TelaStudio\\tela\\bin\\tela.exe",
+    "tela_studio_url": "http://127.0.0.1:17860",
+    "doubao_cli": "",
+    "model_roots": [
+      "C:\\ComfyUI\\models",
+      "D:\\AIModels"
+    ]
+  },
+  "ai": {
+    "provider": "doubao",
+    "model": "seed-2-2-preview",
+    "timeout_seconds": 240
+  },
+  "system": {
+    "shutdown_on_window_close": true,
+    "heartbeat_timeout_seconds": 120,
+    "managed_services_only": true
+  },
+  "engines": {
+    "moss": {
+      "label": "MOSS",
+      "kind": "comfy",
+      "available": false,
+      "status_text": "未检测到 MOSS 主模型；功能与参数已预留，下载后自动识别。",
+      "base_models": [
+        "moss_image_sft_int8_convrot.safetensors",
+        "moss_image_base_int8_convrot.safetensors"
+      ],
+      "text_encoders": [
+        "qwen3.5_9b_w4a8_gptq.safetensors",
+        "qwen3.5_9b_int8_convrot.safetensors"
+      ],
+      "vaes": [
+        "flux2-vae.safetensors",
+        "flux2-vae_small.safetensors"
+      ],
+      "loras": [
+        "moss_image_edit_lora_rank_64_bf16.safetensors",
+        "moss_image_color_depth_control.safetensors"
+      ],
+      "defaults": {
+        "base_model": "moss_image_sft_int8_convrot.safetensors",
+        "text_encoder": "qwen3.5_9b_w4a8_gptq.safetensors",
+        "vae": "flux2-vae.safetensors",
+        "prompt": "",
+        "negative_prompt": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact",
+        "aspect": "1:1",
+        "width": 1024,
+        "height": 1024,
+        "steps": 35,
+        "cfg": 3.0,
+        "sampler": "er_sde",
+        "scheduler": "simple",
+        "seed": -1,
+        "batch": 1,
+        "lora_rows": []
+      }
+    },
+    "krea2": {
+      "label": "Krea2",
+      "kind": "comfy",
+      "available": true,
+      "status_text": "已检测到本机 Krea2 Turbo 模型。",
+      "base_models": [
+        "krea2_turbo_fp8_scaled.safetensors"
+      ],
+      "text_encoders": [
+        "qwen3vl_4b_fp8_scaled.safetensors"
+      ],
+      "vaes": [
+        "qwen_image_vae.safetensors"
+      ],
+      "loras": [
+        "krea2_turbo_lora_rank_64_bf16.safetensors",
+        "krea2_auroraNostalgia(极光旧梦)-AURORAL-1.1.safetensors",
+        "krea2_auroraNostalgia(极光旧梦)-AURORAL-1.3.safetensors",
+        "Krea2_PhantomGlow_3DCG.safetensors",
+        "krea2-Cc-MJ-风格滤镜.safetensors",
+        "krea2-Cc-MJ-影视柔光.safetensors"
+      ],
+      "defaults": {
+        "base_model": "krea2_turbo_fp8_scaled.safetensors",
+        "text_encoder": "qwen3vl_4b_fp8_scaled.safetensors",
+        "vae": "qwen_image_vae.safetensors",
+        "prompt": "",
+        "negative_prompt": "",
+        "aspect": "16:9",
+        "width": 1920,
+        "height": 1080,
+        "megapixels": 2,
+        "steps": 8,
+        "cfg": 1.0,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "seed": -1,
+        "batch": 1,
+        "lora_rows": []
+      }
+    },
+    "h3image": {
+      "label": "Tela H3-Image",
+      "kind": "tela",
+      "available": true,
+      "status_text": "已通过 Tela 0.5.25 CLI 接通 minimax-h3-image，并完成低分辨率出图实测。",
+      "base_models": [
+        "minimax-h3-image-nvfp4.safetensors"
+      ],
+      "text_encoders": [
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "qwen3vl_32b_minimax_h3_int4_convrot.safetensors"
+      ],
+      "vaes": [
+        "ostris_h3_image_vae_fp16.safetensors"
+      ],
+      "loras": [
+        "H3电影感V2.0.safetensors",
+        "Minimax H3真实电影质感.safetensors",
+        "MinimaxH3_皮肤细节增强(毛孔皱纹).safetensors",
+        "h3-realism-people-t2v-i2v-r2v.safetensors"
+      ],
+      "defaults": {
+        "base_model": "minimax-h3-image-nvfp4.safetensors",
+        "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "vae": "ostris_h3_image_vae_fp16.safetensors",
+        "prompt": "",
+        "negative_prompt": "",
+        "aspect": "16:9",
+        "width": 2560,
+        "height": 1440,
+        "megapixels": "4mp",
+        "steps": 12,
+        "cfg": 1.0,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "seed": -1,
+        "batch": 1,
+        "lora_rows": []
+      }
+    },
+    "qwen21": {
+      "label": "千问2.1",
+      "kind": "comfy",
+      "available": true,
+      "status_text": "已检测到 Qwen-Image 2.1 模型。",
+      "base_models": [
+        "qwen_image_2.1_int8_convrot.safetensors"
+      ],
+      "text_encoders": [
+        "qwen3vl_8b_int8_convrot.safetensors",
+        "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors"
+      ],
+      "vaes": [
+        "qwen_image_2.1_vae_bf16.safetensors",
+        "qwen_image_vae.safetensors"
+      ],
+      "loras": [
+        "qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+        "Qwen-Image-2.1-Lightning-4steps.safetensors",
+        "qwen2.1角色卡-4.safetensors"
+      ],
+      "defaults": {
+        "base_model": "qwen_image_2.1_int8_convrot.safetensors",
+        "text_encoder": "qwen3vl_8b_int8_convrot.safetensors",
+        "pe_encoder": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
+        "use_pe_encoder": false,
+        "vae": "qwen_image_2.1_vae_bf16.safetensors",
+        "prompt": "",
+        "negative_prompt": "",
+        "aspect": "16:9",
+        "width": 1920,
+        "height": 1088,
+        "steps": 30,
+        "cfg": 4.0,
+        "sampler": "euler",
+        "scheduler": "simple",
+        "seed": -1,
+        "batch": 1,
+        "lora_rows": []
+      }
+    },
+    "qwen_edit": {
+      "label": "图片编辑区",
+      "kind": "comfy_edit",
+      "available": true,
+      "status_text": "支持参考图编辑、遮罩编辑、换装、改头换面、扩图；具体工作流将随 ComfyUI 实测接通。",
+      "modes": [
+        "智能编辑",
+        "遮罩编辑",
+        "换装",
+        "改头换面",
+        "扩图"
+      ],
+      "base_models": [
+        "qwen_image_2.1_int8_convrot.safetensors"
+      ],
+      "text_encoders": [
+        "qwen3vl_8b_int8_convrot.safetensors",
+        "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors"
+      ],
+      "vaes": [
+        "qwen_image_2.1_vae_bf16.safetensors"
+      ],
+      "loras": [
+        "qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors",
+        "Qwen-Image-2.1-Lightning-4steps.safetensors"
+      ],
+      "defaults": {
+        "mode": "智能编辑",
+        "garment_part": "整套服装",
+        "pad_left": 0,
+        "pad_top": 0,
+        "pad_right": 0,
+        "pad_bottom": 0,
+        "outpaint_feather": 40,
+        "face_detection": "retinaface_resnet50",
+        "face_restore_model": "none",
+        "face_restore_visibility": 1.0,
+        "codeformer_weight": 0.5,
+        "source_face_index": "0",
+        "target_face_index": "0",
+        "base_model": "qwen_image_2.1_int8_convrot.safetensors",
+        "text_encoder": "qwen3vl_8b_int8_convrot.safetensors",
+        "pe_encoder": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
+        "use_pe_encoder": false,
+        "vae": "qwen_image_2.1_vae_bf16.safetensors",
+        "prompt": "",
+        "negative_prompt": "",
+        "aspect": "跟随原图",
+        "width": 1024,
+        "height": 1024,
+        "steps": 25,
+        "cfg": 1.0,
+        "denoise": 1.0,
+        "mask_grow": 6,
+        "mask_feather": 12,
+        "seed": -1,
+        "batch": 1,
+        "lora_rows": []
+      }
+    }
+  }
+}
