@@ -1,0 +1,134 @@
+{
+  "54": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "53",
+        0
+      ],
+      "vae": [
+        "57",
+        0
+      ]
+    }
+  },
+  "58": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "51",
+        0
+      ]
+    }
+  },
+  "29": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "54",
+        0
+      ],
+      "filename_prefix": "Krea2_turbo"
+    }
+  },
+  "51": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "56",
+        0
+      ],
+      "text": [
+        "63",
+        0
+      ]
+    }
+  },
+  "56": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_4b_fp8_scaled.safetensors",
+      "type": "krea2",
+      "device": "default"
+    }
+  },
+  "57": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    }
+  },
+  "53": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "81",
+        0
+      ],
+      "positive": [
+        "51",
+        0
+      ],
+      "negative": [
+        "58",
+        0
+      ],
+      "latent_image": [
+        "88",
+        0
+      ],
+      "seed": 317114028718586,
+      "steps": 8,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1
+    }
+  },
+  "55": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "krea2_turbo_fp8_scaled.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "63": {
+    "class_type": "PrimitiveStringMultiline",
+    "inputs": {
+      "value": "Vertical 3:4 aspect ratio character reference sheet of the same young Chinese woman, arranged cleanly in two rows of five views across one seamless flat neutral light-gray studio background, separated by generous even empty spacing between all five views and clean blank margins on all four sides. The top row occupies roughly the upper 35 percent of the canvas height and holds two evenly sized head-and-shoulders portraits with ample empty gray headroom above the top of her hair: on the left, a straight-on front portrait looking directly into the camera; on the right, a 45-degree three-quarter side portrait with her head turned 45 degrees toward the right, clearly showing her cheekbone, nose bridge, and jawline contour. The bottom row occupies roughly the lower 65 percent of the canvas height and holds three evenly sized, complete head-to-toe full-body standing views with realistic 7.5-head-tall natural human proportions, showing her entire figure from the crown of her head down through her waist, hips, legs, ankles, and both feet wearing shoes standing flat on the ground, with generous empty gray margin above her head and below the soles of her shoes. All three full-body views maintain an upright, calm standing posture with arms resting relaxed straight along her sides, fingers naturally open and empty, and feet slightly apart: on the left, a pure straight-on front full-body view facing the camera; in the middle, a 45-degree three-quarter side full-body view angled toward the right; on the right, a pure 180-degree straight back full-body view facing completely away from the camera with her head centered straight ahead. Identical woman across all five views with exact consistency in face, proportions, hair, outfit, and footwear. She is a Chinese woman in her early twenties with delicate, finely sculpted facial features, high cheekbones, a soft defined jawline, expressive dark brown almond eyes with natural gentle warmth and clean catchlights, a straight slender nose, and soft natural rose-toned lips. Natural minimal makeup with subtle mascara and faint soft pink blush. Realistic fine skin texture with natural pores and soft tonal transitions. Lustrous jet-black long hair worn loose and unbraided in smooth gentle waves falling evenly past her mid-back, parted lightly near the center to frame her face cleanly. Outfit identical in every view: an ivory-white traditional Chinese cross-collar ruqun dress featuring a refined matte woven silk upper garment with subtle tone-on-tone cloud embroidery and neat full-length sleeves reaching her wrists, cinched cleanly at the natural waist with a narrow pale cream silk sash, paired with an ankle-length finely pleated ivory silk skirt whose hem stops neatly above her ankles so her plain ivory-white embroidered flat cloth shoes resting flat on the floor remain fully visible in all three bottom views. Captured in flat, soft, evenly diffused neutral studio lighting with balanced illumination across her face, hair, and entire outfit, clean neutral skin tones, subtle natural contour shadows, and faint soft contact shadows directly beneath the soles of both shoes on the floor. Clean realistic studio photography, true-to-life natural colors, even clarity from head to toe, calm serene expression, timeless graceful posture. Pure solid neutral light-gray seamless backdrop throughout, completely clean unmarked canvas free of text labels, grid lines, watermarks, directional shadow stripes, or glowing bokeh particles."
+    }
+  },
+  "81": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "55",
+        0
+      ],
+      "lora_name": "krea2_auroraNostalgia(极光旧梦)-AURORAL-1.1.safetensors",
+      "strength_model": 0.8
+    }
+  },
+  "82": {
+    "class_type": "ResolutionSelector",
+    "inputs": {
+      "aspect_ratio": "3:4 (Portrait Standard)",
+      "megapixels": 2,
+      "multiple": 32
+    }
+  },
+  "88": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": [
+        "82",
+        0
+      ],
+      "height": [
+        "82",
+        1
+      ],
+      "batch_size": 1
+    }
+  }
+}

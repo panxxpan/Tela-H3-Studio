@@ -1,0 +1,37 @@
+# 用户数据、生成成品、上传图、临时文件、回收站和日志
+/data/uploads/*
+/data/outputs/*
+/data/temp/*
+/data/.trash/*
+/logs/*
+!/data/uploads/.gitkeep
+!/data/outputs/.gitkeep
+!/data/temp/.gitkeep
+!/data/.trash/.gitkeep
+!/logs/.gitkeep
+
+# 本机配置（包含本机路径，不提交）
+/config/presets.json
+
+# Windows 便携 Python 运行时（发布包另行携带）
+/runtime/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 模型、压缩包和大文件
+*.zip
+*.7z
+*.rar
+*.safetensors
+*.onnx
+*.ckpt
+*.pt
+*.pth
+
+# 系统/编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
