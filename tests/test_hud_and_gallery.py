@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -174,9 +175,48 @@ class TelaHudAndGalleryTests(unittest.TestCase):
         self.assertIn("step 2/6", milestones[3])
         self.assertIn("decode 81f", milestones[4])
 
-    def test_gallery_per_folder_retention_prevents_starvation(self):
-        import os
+    def test_paginated_gallery_includes_older_videos(self):
+        with TemporaryDirectory() as td:
+            out = Path(td)
+            videos = out / "videos"
+            videos.mkdir()
+            (videos / "qc").mkdir()
+            (videos / "qc" / "preview.png").touch()
+            for i in range(501):
+                video = videos / f"{i}.mp4"
+                video.touch()
+                os.utime(video, (1000 + i, 1000 + i))
+            with patch.object(studio_app, "OUTPUT_DIR", out):
+                last = studio_app.api_gallery("video", page=6, page_size=100)
+                self.assertEqual(last["total"], 501)
+                self.assertEqual(last["total_pages"], 6)
+                self.assertEqual(last["page"], 6)
+                self.assertEqual([item["name"] for item in last["items"]], ["0.mp4"])
+                previous = studio_app.api_gallery("video", page=5, page_size=100)
+                self.assertTrue(previous["has_more"])
+                self.assertEqual(previous["items"][-1]["name"], "1.mp4")
+                self.assertFalse(last["has_more"])
+                self.assertEqual(len(studio_app.api_gallery("video")["items"]), 500)
 
+    def test_gallery_pages_stay_disjoint_when_file_times_tie(self):
+        with TemporaryDirectory() as td:
+            out = Path(td)
+            videos = out / "videos"
+            files = [videos / sub / "clip.mp4" for sub in ("a", "b")]
+            for video in files:
+                video.parent.mkdir(parents=True)
+                video.touch()
+                os.utime(video, (1000, 1000))
+            # Directory traversal order is not guaranteed between requests.
+            with patch.object(studio_app, "OUTPUT_DIR", out), patch.object(
+                Path, "rglob", side_effect=[iter(files), reversed(files)]
+            ):
+                first = studio_app.api_gallery("video", page=1, page_size=1)
+                second = studio_app.api_gallery("video", page=2, page_size=1)
+            self.assertEqual(first["items"][0]["rel"], "a/clip.mp4")
+            self.assertEqual(second["items"][0]["rel"], "b/clip.mp4")
+
+    def test_gallery_per_folder_retention_prevents_starvation(self):
         with TemporaryDirectory() as td:
             out = Path(td)
             for sub in ("swaps", "videos", "images"):
