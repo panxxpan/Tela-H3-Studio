@@ -1577,8 +1577,11 @@ def list_gallery_items(
         else:
             folder_items.sort(key=lambda x: x["mtime"], reverse=True)
             items.extend(folder_items[:per_kind_limit])
-    items.sort(key=lambda x: x["mtime"], reverse=True)
-    if not paginated:
+    if paginated:
+        # Files with identical timestamps must keep their order across page requests.
+        items.sort(key=lambda x: (-x["mtime"], x["kind"], x["rel"]))
+    else:
+        items.sort(key=lambda x: x["mtime"], reverse=True)
         items = items[:500]
     total = len(items)
     if paginated:
