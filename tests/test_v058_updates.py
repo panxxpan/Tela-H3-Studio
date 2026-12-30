@@ -79,6 +79,50 @@ class V058UpdatesTests(unittest.TestCase):
                 core_context.apply_tela_bin_dir("" if orig_tbd == orig_bin else str(orig_tbd))
                 core_context.TELA_EXE = orig_exe
 
+    def test_explicit_tela_dir_does_not_fall_back_to_another_installation(self) -> None:
+        orig_tbd = core_context.TELA_BIN_DIR
+        orig_bin = core_context.BIN_DIR
+        orig_root = core_context.ROOT_DIR
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            exe_name = "tela.exe" if os.name == "nt" else "tela"
+            fallback = root / "tela" / exe_name
+            fallback.parent.mkdir()
+            fallback.write_bytes(b"MZ" if os.name == "nt" else b"#!/bin/sh\n")
+            empty = root / "empty"
+            empty.mkdir()
+            portable = root / "portable" / "bin"
+            bundled = portable / exe_name
+            bundled.parent.mkdir(parents=True)
+            bundled.write_bytes(b"MZ" if os.name == "nt" else b"#!/bin/sh\n")
+
+            with patch.object(core_context.shutil, "which", return_value=str(fallback)):
+                self.assertEqual(core_context.resolve_tela_executable(root_dir=root, bin_dir=empty), fallback)
+                self.assertFalse(core_context.resolve_tela_executable(
+                    root_dir=root, bin_dir=empty, allow_fallback=False
+                ).is_file())
+                self.assertEqual(core_context.resolve_tela_executable(
+                    root_dir=root, bin_dir=portable, allow_fallback=False
+                ), bundled)
+
+                with (
+                    patch.object(studio_app, "ROOT_DIR", root),
+                    patch.object(studio_app, "load_config", return_value={}),
+                    patch.object(studio_app, "save_config") as save,
+                ):
+                    with self.assertRaises(HTTPException) as exc:
+                        model_env_ops.save_settings_service(SettingsReq(tela_bin_dir=str(empty)))
+                    self.assertEqual(exc.exception.status_code, 400)
+                    save.assert_not_called()
+                    try:
+                        self.assertEqual(core_context.apply_tela_bin_dir(str(portable), root_dir=root), (portable, bundled))
+                        self.assertFalse(core_context.apply_tela_bin_dir(str(empty), root_dir=root)[1].is_file())
+                        self.assertEqual(core_context.BIN_DIR, orig_bin)
+                    finally:
+                        core_context.apply_tela_bin_dir(
+                            "" if orig_tbd == orig_bin else str(orig_tbd), root_dir=orig_root
+                        )
+
     def test_media_save_as_download_reveal_and_traversal_guard(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             out_dir = Path(td) / "outputs"

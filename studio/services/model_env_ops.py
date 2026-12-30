@@ -1722,7 +1722,7 @@ def save_settings_service(req: SettingsReq) -> dict[str, Any]:
             tp = Path(raw_tbd)
             if tp.is_file() and tp.name.lower() in ("tela.exe", "tela"):
                 tp = tp.parent
-            if not tp.is_dir() or not _res_texe(bin_dir=tp).is_file():
+            if not tp.is_dir() or not _res_texe(bin_dir=tp, allow_fallback=False).is_file():
                 raise HTTPException(status_code=400, detail=f"该目录中未找到 tela 内核可执行文件：{tp}")
             cfg["tela_bin_dir"] = str(tp)
         else:
