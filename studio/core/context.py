@@ -108,28 +108,34 @@ def resolve_tela_executable(
     bin_dir: Path | None = None,
     *,
     os_name: str | None = None,
+    allow_fallback: bool = True,
 ) -> Path:
-    """Resolves the local tela executable across Windows and Linux package layouts."""
+    """Resolve tela, restricting explicit installations to their selected directory."""
     ctx = globals().get("DEFAULT_CONTEXT")
     r_dir = Path(root_dir) if root_dir is not None else Path(app_attr("ROOT_DIR", ctx.ROOT_DIR if ctx else Path(__file__).resolve().parents[2]))
     b_dir = Path(bin_dir) if bin_dir is not None else Path(app_attr("BIN_DIR", ctx.BIN_DIR if ctx else (r_dir / "bin")))
     eff_os = os_name if os_name is not None else getattr(app_attr("os", os), "name", os.name)
     if eff_os == "nt":
-        for cand in (b_dir / "tela.exe", r_dir / "tela" / "tela.exe"):
+        candidates = [b_dir / "tela.exe"]
+        if allow_fallback:
+            candidates.append(r_dir / "tela" / "tela.exe")
+        for cand in candidates:
             if cand.is_file():
                 return cand
         return b_dir / "tela.exe"
     candidates: list[Path] = [b_dir / "tela"]
     for sub_name in _POSIX_TELA_DIR_CANDIDATES:
         candidates.append(b_dir / sub_name / "tela")
-    for sub_name in _POSIX_TELA_DIR_CANDIDATES:
-        candidates.append(r_dir / sub_name / "tela")
+    if allow_fallback:
+        for sub_name in _POSIX_TELA_DIR_CANDIDATES:
+            candidates.append(r_dir / sub_name / "tela")
     for cand in candidates:
         if cand.is_file():
             return cand
-    which_tela = shutil.which("tela")
-    if which_tela:
-        return Path(which_tela)
+    if allow_fallback:
+        which_tela = shutil.which("tela")
+        if which_tela:
+            return Path(which_tela)
     return b_dir / "tela"
 
 
@@ -300,7 +306,7 @@ def apply_tela_bin_dir(
             target_bin = cand.parent
         else:
             target_bin = cand
-    eff_exe = resolve_tela_executable(root_dir=r_dir, bin_dir=target_bin)
+    eff_exe = resolve_tela_executable(root_dir=r_dir, bin_dir=target_bin, allow_fallback=not cleaned)
     globals()["TELA_BIN_DIR"] = target_bin
     globals()["TELA_EXE"] = eff_exe
     register_runtime_singletons(TELA_BIN_DIR=target_bin, TELA_EXE=eff_exe)
